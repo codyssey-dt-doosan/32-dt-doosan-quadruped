@@ -8,6 +8,7 @@ import rclpy
 from rclpy.node import Node
 from geometry_msgs.msg import PoseStamped, Twist
 from nav_msgs.msg import Odometry
+from sensor_msgs.msg import Imu
 from std_msgs.msg import Float32MultiArray, String
 
 
@@ -152,6 +153,62 @@ def reference_goal(dist: float, heading: float, lookahead: float) -> tuple[float
     return (r * math.cos(heading), r * math.sin(heading))
 
 
+def body_tilt_deg(qx: float, qy: float, qz: float, qw: float) -> float:
+    """쿼터니언 → max(|roll|, |pitch|) [deg]. fall_recovery.tilt_deg와 같은 식 — 그 패키지를 import하면
+    install을 source하지 않은 셸에서 pytest가 깨진다."""
+    roll = math.atan2(2 * (qw * qx + qy * qz), 1 - 2 * (qx * qx + qy * qy))
+    pitch = math.asin(max(-1.0, min(1.0, 2 * (qw * qy - qz * qx))))
+    return math.degrees(max(abs(roll), abs(pitch)))
+
+
+def slope_state(tilt: float, on_slope: bool, enter_deg: float, exit_deg: float) -> bool:
+    """경사 판정 히스테리시스. 꺼짐이면 tilt > enter_deg에서 켜짐, 켜짐이면 tilt >= exit_deg인 동안 유지."""
+    return tilt >= exit_deg if on_slope else tilt > enter_deg
+
+
+def front_clearance(grid: np.ndarray, resolution: float, size: float, obstacle_h: float) -> float:
+    """로봇 프레임 전방 반평면(x >= 0) 점유 셀(NaN 아니고 > obstacle_h)까지 최근접 거리. 없으면 inf.
+    셀 중심은 pick_heading과 같다."""
+    n = grid.shape[0]
+    centers = (np.arange(n) + 0.5) * resolution - size / 2
+    cx, cy = np.meshgrid(centers, centers)
+    occ = ~np.isnan(grid) & (grid > obstacle_h) & (cx >= 0)
+    return float(np.hypot(cx[occ], cy[occ]).min()) if occ.any() else math.inf
+
+
+def speed_cap(
+    v_max: float,
+    v_slow: float,
+    on_slope: bool,
+    heading: float,
+    clearance: float,
+    turn_lo: float,
+    turn_hi: float,
+    near_lo: float,
+    near_hi: float,
+) -> tuple[float, str]:
+    """상황별 속도 상한 (v_cap, 원인). 원인 "slope"|"turn"|"near", 전부 v_max면 "". 동률이면 slope → turn → near.
+    회전: |heading| turn_lo → turn_hi에서 v_max → v_slow 선형, 근접: clearance near_hi → near_lo에서 같은 식.
+    hi <= lo면 lo에서 바로 v_slow(계단) — 런타임 param set 오설정에 0 나눗셈으로 타이머가 죽지 않게."""
+    v_slow = min(v_slow, v_max)
+
+    def lerp(t: float) -> float:
+        return v_max + (v_slow - v_max) * min(1.0, max(0.0, t))
+
+    a = abs(heading)
+    turn = lerp((a - turn_lo) / (turn_hi - turn_lo)) if turn_hi > turn_lo else (v_slow if a >= turn_lo else v_max)
+    near = (
+        lerp((near_hi - clearance) / (near_hi - near_lo))
+        if near_hi > near_lo
+        else (v_slow if clearance <= near_lo else v_max)
+    )
+    best, why = v_max, ""
+    for v, name in ((v_slow if on_slope else v_max, "slope"), (turn, "turn"), (near, "near")):
+        if v < best:
+            best, why = v, name
+    return best, why
+
+
 # ponytail: 샘플링 MPC(2구간 입력 729시퀀스). 동역학·접지력 MPC 필요하면 planner 값 추가해 같은 계약으로 별도 함수
 def plan_mpc(
     grid: np.ndarray,
@@ -250,6 +307,15 @@ class MpcControllerNode(Node):
         self.declare_parameter("v_min", 0.0)  # <0이면 후진 후보 추가(예 -0.25). 기본 끔
         self.declare_parameter("resolution", 0.1)  # full_system map_resolution/map_size가 elevation_map과 같이 넘김
         self.declare_parameter("size", 4.0)
+        # 상황별 속도 상한(옵트인): 경사·회전·전방 근접에서 v_slow, 평지 직진은 v_max
+        self.declare_parameter("speed_schedule", False)
+        self.declare_parameter("v_slow", 0.5)
+        self.declare_parameter("slope_enter_deg", 4.0)  # 진입/해제 히스테리시스 — 평지 gait 흔들림 최대 2.2°
+        self.declare_parameter("slope_exit_deg", 2.5)
+        self.declare_parameter("turn_lo_deg", 15.0)  # 참조 헤딩 |h| 15→45°에서 v_max→v_slow
+        self.declare_parameter("turn_hi_deg", 45.0)
+        self.declare_parameter("near_lo", 0.55)  # 전방 최근접 장애물 0.75→0.55 m에서 v_max→v_slow
+        self.declare_parameter("near_hi", 0.75)
 
         self.goal_topics: list[str] = list(self.get_parameter("goal_topics").value)
         self.goal_msgs: list[PoseStamped | None] = [None] * len(self.goal_topics)
@@ -267,12 +333,17 @@ class MpcControllerNode(Node):
         self._plan_count = 0
         self.fall_status: str | None = None
         self.fall_time = None
+        self.imu_q: tuple[float, float, float, float] | None = None
+        self.imu_time = None
+        self._on_slope = False
+        self._cap_ticks = {"": 0, "slope": 0, "turn": 0, "near": 0}
 
         for i, topic in enumerate(self.goal_topics):
             self.create_subscription(PoseStamped, topic, lambda msg, i=i: self.goal_cb(i, msg), 10)
         self.create_subscription(Odometry, "/odom", self.odom_cb, 10)
         self.create_subscription(Float32MultiArray, "/elevation_map", self.elevation_map_cb, 10)
         self.create_subscription(String, "/fall_recovery/status", self.fall_status_cb, 10)
+        self.create_subscription(Imu, "/imu", self.imu_cb, 10)
         self.pub = self.create_publisher(Twist, "/cmd_vel", 10)
         self.create_timer(0.1, self._tick)
         self.get_logger().info(f"mpc_controller started (도훈) planner={self.get_parameter('planner').value}")
@@ -284,6 +355,12 @@ class MpcControllerNode(Node):
     def odom_cb(self, msg: Odometry) -> None:
         self.odom_msg = msg
         self.odom_time = self.get_clock().now()
+
+    def imu_cb(self, msg: Imu) -> None:
+        q = (msg.orientation.x, msg.orientation.y, msg.orientation.z, msg.orientation.w)
+        if all(math.isfinite(v) for v in q):
+            self.imu_q = q
+            self.imu_time = self.get_clock().now()
 
     def fall_status_cb(self, msg: String) -> None:
         if halt_for_fall(msg.data) != halt_for_fall(self.fall_status):
@@ -371,6 +448,31 @@ class MpcControllerNode(Node):
             prev=prev, hysteresis=hysteresis,
         )
         self._prev_h_world = None if h is None else yaw + h
+        v_cap = v_max
+        if self.get_parameter("speed_schedule").value:
+            if h is not None:
+                # /imu가 끊기면 경사로 본다(감속이 안전한 쪽). /odom은 2D라 roll·pitch가 없다
+                self._on_slope = self._stale(self.imu_time, timeout) or slope_state(
+                    body_tilt_deg(*self.imu_q),
+                    self._on_slope,
+                    self.get_parameter("slope_enter_deg").value,
+                    self.get_parameter("slope_exit_deg").value,
+                )
+                v_cap, reason = speed_cap(
+                    v_max,
+                    self.get_parameter("v_slow").value,
+                    self._on_slope,
+                    h,
+                    front_clearance(self.grid, resolution, size, obstacle_h),
+                    math.radians(self.get_parameter("turn_lo_deg").value),
+                    math.radians(self.get_parameter("turn_hi_deg").value),
+                    self.get_parameter("near_lo").value,
+                    self.get_parameter("near_hi").value,
+                )
+                self._cap_ticks[reason] += 1
+        elif self._on_slope or any(self._cap_ticks.values()):
+            self._on_slope = False
+            self._cap_ticks = dict.fromkeys(self._cap_ticks, 0)
         if planner == "mpc":
             if dist < stop_dist:
                 res: tuple[float, float] | None = (0.0, 0.0)
@@ -382,7 +484,7 @@ class MpcControllerNode(Node):
                     reference_goal(dist, h, lookahead),
                     resolution=resolution,
                     size=size,
-                    v_max=v_max,
+                    v_max=v_cap,
                     w_max=w_max,
                     half_width=half_width,
                     obstacle_h=obstacle_h,
@@ -397,14 +499,23 @@ class MpcControllerNode(Node):
             v, w = blocked_cmd(goal_rel, w_max) if blocked else res  # 막히면 제자리에서 goal 쪽으로 선회
         else:
             blocked = h is None
-            v, w = blocked_cmd(goal_rel, w_max) if blocked else goal_to_cmd(dist, h, v_max, w_max, k_ang, stop_dist)
+            v, w = blocked_cmd(goal_rel, w_max) if blocked else goal_to_cmd(dist, h, v_cap, w_max, k_ang, stop_dist)
         ms = (time.perf_counter() - t0) * 1e3
         self._plan_ms_sum += ms
         self._plan_ms_max = max(self._plan_ms_max, ms)
         self._plan_count += 1
         if self._plan_count % 100 == 0:
+            caps = ""
+            n_cap = sum(self._cap_ticks.values())
+            if n_cap:
+                pct = {k: 100 * c / n_cap for k, c in self._cap_ticks.items()}
+                caps = (
+                    f", 속도 상한 비율 평지 {pct['']:.0f}% 경사 {pct['slope']:.0f}% "
+                    f"회전 {pct['turn']:.0f}% 근접 {pct['near']:.0f}%"
+                )
+                self._cap_ticks = dict.fromkeys(self._cap_ticks, 0)
             self.get_logger().info(
-                f"{planner} 계산 평균 {self._plan_ms_sum / 100:.1f} ms, 최대 {self._plan_ms_max:.1f} ms"
+                f"{planner} 계산 평균 {self._plan_ms_sum / 100:.1f} ms, 최대 {self._plan_ms_max:.1f} ms{caps}"
             )
             self._plan_ms_sum = 0.0
             self._plan_ms_max = 0.0

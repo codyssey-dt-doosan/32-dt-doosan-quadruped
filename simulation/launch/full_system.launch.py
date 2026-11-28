@@ -28,6 +28,8 @@ def _launch_setup(context, *args, **kwargs):
     leg_animation = LaunchConfiguration("leg_animation").perform(context)
     locomotion = LaunchConfiguration("locomotion").perform(context)
     traversability = LaunchConfiguration("traversability").perform(context)
+    v_max = LaunchConfiguration("v_max").perform(context)
+    speed_schedule = LaunchConfiguration("speed_schedule").perform(context)
     inspection = LaunchConfiguration("inspection").perform(context).lower() == "true"
     gas_safety = LaunchConfiguration("gas_safety").perform(context).lower() == "true"
 
@@ -117,6 +119,8 @@ def _launch_setup(context, *args, **kwargs):
                 "leg_animation": leg_animation,
                 "locomotion": locomotion,
                 "traversability": traversability,
+                "v_max": v_max,
+                "speed_schedule": speed_schedule,
             }.items(),
         )
         for pkg, launch_file in modules
@@ -172,6 +176,12 @@ def generate_launch_description() -> LaunchDescription:
                 "locomotion",
                 default_value="velocity",
                 description="구동 방식: velocity(몸체 속도 직접, 기본) | legged(다리 구동 trot, C안)",
+            ),
+            DeclareLaunchArgument("v_max", default_value="0.5", description="mpc_controller 전진 속도 상한(m/s)"),
+            DeclareLaunchArgument(
+                "speed_schedule",
+                default_value="false",
+                description="mpc_controller 상황별 속도 상한: 경사·회전·전방 근접에서 v_slow(옵트인)",
             ),
             DeclareLaunchArgument(
                 "traversability",

@@ -15,6 +15,10 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("map_size", default_value="4.0", description="elevation_map과 동일해야 함"),
             DeclareLaunchArgument("leg_animation", default_value="true", description="다리 애니메이션(시각 효과) 켜기"),
             DeclareLaunchArgument("locomotion", default_value="velocity", description="velocity | legged(다리 구동, C안)"),
+            DeclareLaunchArgument("v_max", default_value="0.5", description="전진 속도 상한(m/s)"),
+            DeclareLaunchArgument(
+                "speed_schedule", default_value="false", description="경사·회전·전방 근접에서 v_slow로 감속(옵트인)"
+            ),
             Node(
                 package="mpc_controller",
                 executable="leg_animation_node",
@@ -48,6 +52,8 @@ def generate_launch_description() -> LaunchDescription:
                         "planner": LaunchConfiguration("planner"),
                         "resolution": ParameterValue(LaunchConfiguration("map_resolution"), value_type=float),
                         "size": ParameterValue(LaunchConfiguration("map_size"), value_type=float),
+                        "v_max": ParameterValue(LaunchConfiguration("v_max"), value_type=float),
+                        "speed_schedule": ParameterValue(LaunchConfiguration("speed_schedule"), value_type=bool),
                         "use_sim_time": True,
                     }
                 ],

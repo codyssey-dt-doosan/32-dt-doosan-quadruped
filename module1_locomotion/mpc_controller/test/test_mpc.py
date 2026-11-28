@@ -4,6 +4,8 @@ import numpy as np
 
 from mpc_controller.mpc_controller_node import (
     blocked_cmd,
+    body_tilt_deg,
+    front_clearance,
     goal_to_cmd,
     grid_matches,
     halt_for_fall,
@@ -14,6 +16,8 @@ from mpc_controller.mpc_controller_node import (
     reference_goal,
     rollout,
     scan_offsets,
+    slope_state,
+    speed_cap,
     wrap_angle,
 )
 
@@ -381,3 +385,49 @@ def test_plan_mpc_inflated_trap_regression():
     assert not inflate(~np.isnan(grid) & (grid > 0.15), 3.5)[N // 2, N // 2]  # 원판 팽창이면 시작 셀은 자유(전제)
     res = plan_mpc(grid, (1.464, -0.326), **{**MPC, "n_w": 13})
     assert res is not None and res[0] > 0
+
+
+def test_slope_state_hysteresis():
+    assert slope_state(3.9, False, 4.0, 2.5) is False
+    assert slope_state(4.0, False, 4.0, 2.5) is False   # 경계: 꺼짐 유지
+    assert slope_state(4.1, False, 4.0, 2.5) is True
+    assert slope_state(3.0, True, 4.0, 2.5) is True
+    assert slope_state(2.5, True, 4.0, 2.5) is True     # 경계: 켜짐 유지
+    assert slope_state(2.4, True, 4.0, 2.5) is False
+    assert slope_state(12.0, False, 4.0, 2.5) is True   # 내리막·횡경사도 tilt는 양수
+
+
+def test_front_clearance():
+    g = np.full((40, 40), np.nan, dtype=np.float32)
+    assert front_clearance(g, 0.1, 4.0, 0.15) == math.inf
+    g[20, 30] = 1.0                                     # 셀 중심 (1.05, 0.05)
+    assert math.isclose(front_clearance(g, 0.1, 4.0, 0.15), math.hypot(1.05, 0.05), rel_tol=1e-5)
+    g[20, 5] = 1.0                                      # 뒤쪽 (-1.45, 0.05) 무시
+    g[28, 20] = 0.1                                     # obstacle_h 이하 무시
+    assert math.isclose(front_clearance(g, 0.1, 4.0, 0.15), math.hypot(1.05, 0.05), rel_tol=1e-5)
+    g[28, 20] = 1.0                                     # 옆 (0.05, 0.85)
+    assert math.isclose(front_clearance(g, 0.1, 4.0, 0.15), math.hypot(0.05, 0.85), rel_tol=1e-5)
+
+
+def test_speed_cap():
+    r15, r30, r45, r60 = (math.radians(a) for a in (15, 30, 45, 60))
+    args = dict(turn_lo=r15, turn_hi=r45, near_lo=0.55, near_hi=0.75)
+    assert speed_cap(0.8, 0.5, False, 0.0, math.inf, **args) == (0.8, "")
+    assert speed_cap(0.8, 0.5, True, 0.0, math.inf, **args) == (0.5, "slope")
+    v, why = speed_cap(0.8, 0.5, False, r30, math.inf, **args); assert math.isclose(v, 0.65) and why == "turn"
+    assert speed_cap(0.8, 0.5, False, -r60, math.inf, **args) == (0.5, "turn")
+    v, why = speed_cap(0.8, 0.5, False, 0.0, 0.65, **args); assert math.isclose(v, 0.65) and why == "near"
+    assert speed_cap(0.8, 0.5, False, 0.0, 0.5, **args) == (0.5, "near")
+    assert speed_cap(0.8, 0.5, False, 0.0, 0.8, **args) == (0.8, "")
+    assert speed_cap(0.4, 0.5, True, 0.0, math.inf, **args)[0] == 0.4   # v_slow > v_max 방어
+    assert speed_cap(0.8, 0.5, True, r30, 0.65, **args) == (0.5, "slope")  # min 조합
+    step = dict(turn_lo=r30, turn_hi=r30, near_lo=0.6, near_hi=0.6)        # hi <= lo: 계단
+    assert speed_cap(0.8, 0.5, False, r15, 1.0, **step) == (0.8, "")
+    assert speed_cap(0.8, 0.5, False, r30, 1.0, **step) == (0.5, "turn")
+    assert speed_cap(0.8, 0.5, False, 0.0, 0.6, **step) == (0.5, "near")
+
+
+def test_body_tilt_deg():
+    assert body_tilt_deg(0.0, 0.0, 0.0, 1.0) == 0.0
+    s, c = math.sin(math.radians(-12) / 2), math.cos(math.radians(-12) / 2)   # 내리막 pitch −12°
+    assert math.isclose(body_tilt_deg(0.0, s, 0.0, c), 12.0, rel_tol=1e-9)
