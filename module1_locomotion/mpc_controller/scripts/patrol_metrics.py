@@ -3,7 +3,8 @@
 
 home 출발 → 다음 home 도착(= /mission/status가 goto:home으로 두 번째 진입)까지:
 lap_s(완주 시간), mean_abs_w(평균 |w|, 요동), min_obst_m(장애물 중심까지 최소 거리 − 반경),
-falls(/fall_recovery/status가 fallen으로 바뀐 횟수), off_ramp(경사로 x 구간에서 경사로 폭 밖에 있던 /odom 샘플 수 — 옆 계단 이탈).
+falls(/fall_recovery/status가 fallen으로 바뀐 횟수), off_ramp(경사로 x 구간에서 경사로 폭 밖에 있던 /odom 샘플 수 — 옆 계단 이탈),
+lap_sim_s(시뮬 시간 완주 — lap_s는 벽시계라 RTF가 섞인다), max_tilt_deg(/imu 최대 기울기).
 막힘 횟수는 런치 로그에서 `grep -c '경로 막힘'`.
 """
 
@@ -13,8 +14,11 @@ import time
 
 import rclpy
 from rclpy.node import Node
+from rclpy.parameter import Parameter
+from fall_recovery.fall_recovery_node import tilt_deg
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
+from sensor_msgs.msg import Imu
 from std_msgs.msg import String
 
 # (x, y, 반경). obstacle 박스 0.6×0.4 → 외접 반경 0.36, gas_tank 실린더 0.35
@@ -28,7 +32,8 @@ RAMPS = {"unity_plant": (7.93, 12.19, -0.9, 0.7)}
 
 class Metrics(Node):
     def __init__(self, world: str) -> None:
-        super().__init__("patrol_metrics")
+        super().__init__("patrol_metrics", parameter_overrides=[Parameter("use_sim_time", value=True)])
+        self.max_tilt = 0.0
         self.obst = OBSTACLES.get(world, [])
         self.ramp = RAMPS.get(world)
         self.falls = 0
@@ -43,6 +48,12 @@ class Metrics(Node):
         self.create_subscription(Odometry, "/odom", self.odom_cb, 10)
         self.create_subscription(Twist, "/cmd_vel", self.cmd_cb, 10)
         self.create_subscription(String, "/fall_recovery/status", self.fall_cb, 10)
+        self.create_subscription(Imu, "/imu", self.imu_cb, 10)
+
+    def imu_cb(self, m: Imu) -> None:
+        if self.recording:
+            q = m.orientation
+            self.max_tilt = max(self.max_tilt, tilt_deg(q.x, q.y, q.z, q.w))
 
     def fall_cb(self, m: String) -> None:
         if self.recording and m.data == "fallen" and self._fall != "fallen":
@@ -89,16 +100,18 @@ def main() -> None:
         elif phase == 1 and s == "goto:home":
             phase = 2
             lap_t0 = time.monotonic()
+            lap_t0_sim = n.get_clock().now()
             n.recording = True
             print(f"lap start at {n.pos}", flush=True)
         elif phase == 2 and s != "goto:home":
             phase = 3
         elif phase == 3 and s == "goto:home":
             lap = time.monotonic() - lap_t0
+            lap_sim = (n.get_clock().now() - lap_t0_sim).nanoseconds * 1e-9
             mean_w = sum(n.w_abs) / len(n.w_abs) if n.w_abs else float("nan")
             print(
                 f"world={a.world} lap_s={lap:.1f} mean_abs_w={mean_w:.3f} min_obst_m={n.min_obst:.2f} "
-                f"falls={n.falls} off_ramp={n.off_ramp}",
+                f"falls={n.falls} off_ramp={n.off_ramp} lap_sim_s={lap_sim:.1f} max_tilt_deg={n.max_tilt:.1f}",
                 flush=True,
             )
             break
