@@ -18,10 +18,6 @@ RTF="${RTF:-0.5}"
 # 컨테이너(compose.yaml)는 0.0.0.0 — 호스트 노출은 compose의 127.0.0.1 포트 매핑이 막는다
 BIND_HOST="${BIND_HOST:-127.0.0.1}"
 
-# macOS: prevent Gazebo Transport & FastDDS multicast failures
-export GZ_IP=127.0.0.1
-export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
-export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
 CONDA_SH=/opt/homebrew/Caskroom/miniforge/base/etc/profile.d/conda.sh
 if [ -f "$CONDA_SH" ]; then   # 맥 conda ros_env. Docker는 /opt/ros/jazzy가 이미 잡혀 있다
   export PATH="/opt/homebrew/Caskroom/miniforge/base/envs/ros_env/bin:$PATH"
@@ -29,6 +25,11 @@ if [ -f "$CONDA_SH" ]; then   # 맥 conda ros_env. Docker는 /opt/ros/jazzy가 �
   source "$CONDA_SH"
   conda activate ros_env
 fi
+# macOS: prevent Gazebo Transport & FastDDS multicast failures
+# conda activate 뒤에 둔다 — ros_env가 이미 켜진 셸에서 다시 activate하면 deactivate.d가 RMW_IMPLEMENTATION을 지워 기본 FastDDS로 떠 노드끼리 못 찾는다
+export GZ_IP=127.0.0.1
+export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
 # shellcheck disable=SC1091
 source "$REPO_ROOT/install/setup.bash"
 
