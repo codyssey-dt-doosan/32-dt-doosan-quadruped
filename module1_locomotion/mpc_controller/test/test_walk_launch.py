@@ -80,3 +80,16 @@ def test_gait_slope_dir_default_any_and_rejects_unknown():
     ctx.launch_configurations.update(controller="mpc", fall_mode="set_pose", gait_mode="auto", gait_slope_dir="up")
     with pytest.raises(ValueError):
         load_launch(LAUNCH)._launch_setup(ctx)
+
+
+def test_foothold_and_calf_min_default_off():
+    ld = load_launch(LAUNCH).generate_launch_description()
+    args = {e.name: default_text(e) for e in ld.entities if isinstance(e, DeclareLaunchArgument)}
+    assert args["foothold"] == "false" and args["calf_min"] == ""
+
+
+def test_foothold_rejects_rl_controller():
+    ctx = LaunchContext()
+    ctx.launch_configurations.update(controller="rl", fall_mode="set_pose", gait_mode="trot", gait_slope_dir="any", foothold="true", calf_min="", world="corridor", gui="false")
+    with pytest.raises(ValueError, match="foothold"):
+        load_launch(LAUNCH)._launch_setup(ctx)

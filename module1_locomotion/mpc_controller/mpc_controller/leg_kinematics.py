@@ -84,9 +84,27 @@ def ik(leg: str, p_B) -> tuple | None:
 R_MAX, R_MIN = L1 + L2 - 1e-3, math.sqrt(L1 * L1 + L2 * L2 + 2 * L1 * L2 * math.cos(LIMITS[2][0])) + 1e-3  # 축-발 도달 범위(calf 한계 기준)
 
 
+def set_calf_min(calf_min: float) -> None:
+    """calf 하한 바꾸기(옵트인 calf_min, 모델 변환과 짝) — 이 모듈의 ik·ik_clamped에만 적용, 프로세스 전역."""
+    global LIMITS, R_MIN
+    LIMITS = (LIMITS[0], LIMITS[1], (calf_min, LIMITS[2][1]))
+    R_MIN = reach(calf_min) + 1e-3
+
+
 def reach(knee: float) -> float:
     """무릎(calf) 굽힘 |q2| rad → thigh 축–구 중심 거리. reach(0) = L1 + L2(완전히 편 다리)."""
     return math.sqrt(L1 * L1 + L2 * L2 + 2 * L1 * L2 * math.cos(knee))
+
+
+def reach_excess(leg: str, p_B, r_max: float = R_MAX) -> float:
+    """thigh 축–구 중심 거리가 [R_MIN, r_max] 밖으로 벗어난 m(안이면 0, hip 롤로 못 푸는 점은 inf) — ik_clamped가 자를 양."""
+    dx, dy, dz = np.asarray(p_B, dtype=float) - (HIP[leg][0], HIP[leg][1], 0.0)
+    ly = SIDE[leg] * HIP_Y
+    rho2 = dy * dy + dz * dz - ly * ly
+    if rho2 <= 0.0:
+        return math.inf
+    r = math.hypot(dx, HIP_Z + math.sqrt(rho2))
+    return max(R_MIN - r, r - r_max, 0.0)
 
 
 def ik_clamped(leg: str, p_B, r_max: float = R_MAX) -> tuple:

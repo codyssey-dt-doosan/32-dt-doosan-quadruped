@@ -68,6 +68,7 @@ def make_legged_model(
     contact: bool = False,
     payload_kg: float = 0.0,
     payload_xyz: tuple = (0.0, 0.0, 0.0),
+    calf_min: float | None = None,
 ) -> str:
     """VelocityControl 제거, 관절별 위치 컨트롤러 12개, 다리 마찰 복원, 관절 스프링 제거.
 
@@ -75,6 +76,7 @@ def make_legged_model(
 
     damping은 None이면 원본(1.0) 유지. 힘 제어(balance)는 0.0 — gz-sim 8.6/DART가 정지 상태에도 감쇠 토크를
     먹어(calf ≈1 N·m) τ=−Jᵀf가 30% 부족해지고 무릎이 한계까지 접힘(2026-09-22 스파이크).
+    calf_min: calf 하한 rad(원본 −1.57) — 무릎 한계 대조용 옵트인.
     """
     if contact and foot_r <= 0:
         raise ValueError("contact 센서는 발 구(foot_r > 0)에 단다")
@@ -96,6 +98,8 @@ def make_legged_model(
                 dyn.remove(el)
         if damping is not None:
             dyn.find("damping").text = str(damping)
+        if calf_min is not None and j.get("name").endswith("_calf_joint"):
+            j.find("axis/limit/lower").text = str(calf_min)
         # 다중 <joint_name>은 첫 관절만 피드백하므로 관절마다 플러그인 하나
         ctrl = ET.SubElement(model, "plugin", filename=POS_CTRL, name="gz::sim::systems::JointPositionController")
         for tag, text in (
@@ -187,6 +191,27 @@ def pipe_xs(x0: float, n: int) -> list:
 
 def pipes_len(n: int) -> float:
     return 2 * PIPE_LEAD + (n - 1) * PIPE_GAP
+
+
+def course_height(x, x0: float, *, stairs_h: float = 0.0, stairs_n: int = 3, pipes_d: float = 0.0, pipes_n: int = 5):
+    """시험 코스 지형 높이(지면 0) — make_legged_world와 같은 기하(계단 상자·파이프 원 단면). 발 디딤 오라클 지도.
+
+    ponytail: y 무시(코스 폭 SLOPE_W 3.4 m 안에서만 맞음), 경사·판 코스는 0
+    """
+    import numpy as np  # 런치 변환 경로는 stdlib만 쓰게 지역 import
+
+    x = np.asarray(x, float)
+    z = np.zeros_like(x)
+    if stairs_h:
+        L = stairs_len(stairs_n)
+        for k in range(1, stairs_n + 1):
+            z = np.where((x >= x0 + (k - 1) * STAIR_TREAD) & (x <= x0 + L - (k - 1) * STAIR_TREAD), k * stairs_h, z)
+    if pipes_d:
+        r = pipes_d / 2
+        for xc in pipe_xs(x0, pipes_n):
+            dx = x - xc
+            z = np.maximum(z, np.where(np.abs(dx) < r, r + np.sqrt(np.clip(r * r - dx * dx, 0.0, None)), 0.0))
+    return z
 
 
 def _static_box(name: str, pose: tuple, pitch: float, size: tuple, mu: float | None = None) -> ET.Element:
@@ -324,6 +349,7 @@ def write_legged_assets(
     plate_mu: float = 0.0,
     payload_kg: float = 0.0,
     payload_xyz: tuple = (0.0, 0.0, 0.0),
+    calf_min: float | None = None,
 ) -> tuple:
     """변환한 모델·월드·브리지 yaml을 임시 dir에 쓰고 (world_file, bridge_yaml, models_dir)를 돌려준다.
 
@@ -337,7 +363,7 @@ def write_legged_assets(
 
     model_sdf = make_legged_model(
         read("models", "go2", "model.sdf"), mu, p_gain, d_gain, force_ctrl=force_ctrl, foot_r=foot_r, damping=damping, contact=contact,
-        payload_kg=payload_kg, payload_xyz=payload_xyz,
+        payload_kg=payload_kg, payload_xyz=payload_xyz, calf_min=calf_min,
     )
     world_sdf = make_legged_world(read("worlds", f"{world}.sdf"), wrench=wrench, ramp_deg=ramp_deg, slope_deg=slope_deg, slope_len=slope_len, contact=contact,
         real_time_factor=real_time_factor, stairs_h=stairs_h, stairs_n=stairs_n, pipes_d=pipes_d, pipes_n=pipes_n, plate_mu=plate_mu,
