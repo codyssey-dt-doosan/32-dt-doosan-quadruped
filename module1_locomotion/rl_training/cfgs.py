@@ -71,6 +71,31 @@ def get_cfgs(s2s: dict, dr: bool = True, terrain: dict | None = None) -> tuple[d
     return env_cfg, obs_cfg, reward_cfg, command_cfg
 
 
+# 관절 기립 전용(로드맵 5). kp·kd는 export 때 npz에 박히는 sim2sim 사본에만 — 보행 sim2sim.json은 그대로
+RECOVERY = {"kp": 20.0, "kd": 0.5, "episode_length_s": 6.0, "roll_min_deg": 40.0, "roll_max_deg": 180.0, "pitch_max_deg": 25.0,
+            "settle_s": 1.5, "bank_per_bucket": 512, "settle_kd": 2.0, "pose_tol": 0.45}
+
+
+def recovery_sim2sim(s2s: dict) -> dict:
+    """기립 정책용 sim2sim 사본: kp·kd만 RECOVERY 값. 입력은 건드리지 않는다."""
+    return {**s2s, "kp": RECOVERY["kp"], "kd": RECOVERY["kd"]}
+
+
+def get_recovery_cfgs(s2s: dict, dr: bool = True) -> tuple[dict, dict, dict, dict]:
+    """기립 학습: 명령 0, 밀기 없음, 기울기·몸통 접촉으로 조기 종료하지 않음(6 s 안에 뒤집고 일어서 정지까지)."""
+    env_cfg, obs_cfg, _, command_cfg = get_cfgs(recovery_sim2sim(s2s), dr=dr)
+    env_cfg.update(episode_length_s=RECOVERY["episode_length_s"], terminate_on_fall=False, recovery=dict(RECOVERY))
+    env_cfg["dr"] = {**env_cfg["dr"], "push_vel": 0.0}
+    command_cfg.update(lin_vel_x_range=[0.0, 0.0], lin_vel_y_range=[0.0, 0.0], ang_vel_range=[0.0, 0.0])
+    reward_cfg = {
+        "height_target": s2s["base_init_z"], "height_gate_deg": 72.0, "nominal_gate_deg": 30.0, "nominal_gate_z": 0.24,
+        # 시작값(로드맵 5 계획 Task 7) — 스모크·본 학습에서 고친다
+        "reward_scales": {"upright": 2.0, "height": 1.0, "nominal": 0.5, "still": 0.5, "dof_vel": -1e-3,
+                          "dof_acc": -2.5e-7, "action_rate": -0.01, "torques": -2e-4, "dof_power": -4e-5},
+    }
+    return env_cfg, obs_cfg, reward_cfg, command_cfg
+
+
 def get_terrain_cfg() -> dict:
     # 지형 커리큘럼(스펙 §4.2, 학습 전용). 행 = 난이도, 열 = 타입. 상한은 §5 시험값(계단 0.10·파이프 0.08)보다 크게
     return {"rows": 10, "cols": ["flat", "rough", "slope_up", "slope_down", "stairs_up", "stairs_down", "pipes", "pipes"],
