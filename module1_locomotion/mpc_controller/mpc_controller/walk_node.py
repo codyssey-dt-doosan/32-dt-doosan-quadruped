@@ -19,10 +19,11 @@ from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy
 from scipy.spatial.transform import Rotation
 from sensor_msgs.msg import Imu, JointState
-from std_msgs.msg import Float64MultiArray
+from std_msgs.msg import Float64MultiArray, String
 
 from mpc_controller.balance_node import STANDUP_S, blend, gains, gz_unpause, q_startup, supervise
 from mpc_controller.body_estimate import FootMemory, StepHistory, com_target, estimate, slope_vz, terrain_frame, transport, yaw_aligned
+from mpc_controller.fall_link import SelfRelease, fall_resume, yields
 from mpc_controller.gait import Gait, raibert, swing_foot, swing_s
 from mpc_controller.joint_servo import pack_cmd
 from mpc_controller.leg_kinematics import HIP, HIP_Y, Q_NOM, R_MAX, SIDE, contact_jacobian, foot_pos, ik_clamped, reach
@@ -32,6 +33,15 @@ from mpc_controller.srb_mpc import G, Q_DEFAULT, SrbMpc, reference, state
 MPC_EVERY = 4  # IMU 200 Hz / 4 = 50 Hz
 IK_FAIL_HOLD = 20  # 연속 IK 실패 틱(0.1 s) → hold
 Q_NOM12 = np.array(Q_NOM * 4)
+
+
+def walk_hold_cause(fail_s, tilt_deg, imu_age, joint_age, ik_fail_run):
+    """hold 원인(_check_mode와 같은 조건): QP·IK 실패 "solver" → 센서 끊김 "sensor" → 기울기 "tilt", 정상 None."""
+    if supervise(fail_s, 0.0, 0.0, 0.0) == "hold" or ik_fail_run > IK_FAIL_HOLD:
+        return "solver"
+    if supervise(0.0, 0.0, imu_age, joint_age) == "hold":
+        return "sensor"
+    return "tilt" if supervise(0.0, tilt_deg, 0.0, 0.0) == "hold" else None
 
 
 def sensor_touching(stamps, now: float, hold: float) -> np.ndarray:
@@ -150,6 +160,7 @@ class WalkNode(Node):
                 # 기본 off(2026-10-20 실측: 15°·20°에서 off 대비 이득 없음, 20° 횡 드리프트 증가) — 옵트인 실험용
                 ("step_anchor", False),
                 ("dump_dir", "/tmp"),
+                ("fall_mode", "set_pose"),  # joint: 전도 중 /walk/joint_cmd를 fall_recovery(관절 기립)에 양보, 기울기 hold 자체 해제
             ],
         )
         self.p = {d.name: d.value for d in p}
@@ -178,6 +189,11 @@ class WalkNode(Node):
         self.ik_fail_run = 0
         self.tilt_deg = 0.0
         self.mode = "run"
+        self.fall_mode = self.p["fall_mode"]
+        self.fall_seen = False  # hold 뒤 fall_recovery가 fallen·recovering·failed를 냈는가
+        self.yielding = False
+        self.hold_cause = None
+        self.release = SelfRelease()
         self.imu_count = 0
         self.stats = {"qp_ms": [], "fail": 0, "sum_fz": 0.0, "ik_fail": 0, "ik_clamp": 0, "v_est_max": 0.0, "plane_reset": 0, "early": 0, "mpc_extra": 0, "scuff": 0, "hjump": 0, "late": 0, "anchor_try": 0, "anchor_hit": 0}
         # 스윙 발 튐 진단: IMU 틱 사이 관절 콜백의 최대 지연(sim)·간격(벽시계)·스윙 토크, 직전 틱 발 높이·목표 높이
@@ -195,6 +211,7 @@ class WalkNode(Node):
         self.create_subscription(Imu, "/imu", self._imu_cb, 10)
         self.create_subscription(Twist, "/cmd_vel", self._cmd_cb, 10)
         self.create_subscription(Odometry, "/odom", self._odom_cb, 10)
+        self.create_subscription(String, "/fall_recovery/status", self._fall_cb, 10)
         if self.p["contact_source"] not in ("kinematic", "sensor"):
             raise ValueError(f"contact_source는 kinematic|sensor: {self.p['contact_source']}")
         # 발 contact 센서(변환본에 있을 때만 발행) — 판정(contact_source:=sensor)과 계측(착지 지연·긁힘) 공용
@@ -218,6 +235,39 @@ class WalkNode(Node):
     def _cmd_cb(self, msg: Twist) -> None:
         self.cmd = (msg.linear.x, msg.angular.z)
         self.cmd_stamp = self._now()
+
+    def _fall_cb(self, msg: String) -> None:
+        """hold 원인과 무관하게 fallen·recovering·failed 뒤 recovered면 재개(fall_mode 무관). joint면 전도 중 발행 양보."""
+        if yields(self.fall_mode, msg.data):
+            self.mode, self.yielding = "hold", True
+        if self.mode != "hold" or self.t0 is None:
+            return
+        resume, self.fall_seen = fall_resume(msg.data, self.fall_seen)
+        if resume:
+            self._resume("fall_recovery recovered")
+
+    def _resume(self, reason: str) -> None:
+        """전도 직전에 무너진 지면 추정·gait·명령·실패 카운터를 버리고 블렌드부터 다시 시작."""
+        self.memory, self.history = FootMemory(), StepHistory()
+        self.n_f, self.vz_f = None, 0.0
+        self.gait = Gait(self.p["stride_hz"], self.p["duty"])
+        self.v_cmd = self.w_cmd = 0.0
+        self.mpc_fail_since, self.ik_fail_run, self.f_prev = None, 0, None
+        self.tau_ff, self.q_sw, self.stance = np.zeros(12), Q_NOM12.copy(), np.ones(4, bool)
+        self.h_ref = self.p["height"]
+        self.h_prev = self.h_tgt_prev = self.land_tgt = None
+        self.mode, self.fall_seen, self.yielding = "run", False, False
+        self.t0 = self._now() - STANDUP_S
+        self.release.reset()
+        self.get_logger().info(f"resume: {reason}, tilt={self.tilt_deg:.1f}")
+
+    def _hold_tick(self, now: float, joint_age: float) -> None:
+        """fall_mode:=joint, 기울기 hold인데 fall_recovery가 전도로 보지 않았으면 스스로 돌아왔을 때 재개(IMU 콜백 안이라 IMU는 신선)."""
+        if self.fall_mode != "joint" or self.fall_seen or self.hold_cause != "tilt":
+            return
+        fresh = walk_hold_cause(0.0, 0.0, 0.0, joint_age, 0) is None
+        if self.release.update(now, self.tilt_deg, fresh):
+            self._resume("self (tilt hold 해제)")
 
     def _touch_cb(self, i: int, msg) -> None:
         if msg.contacts:
@@ -254,8 +304,8 @@ class WalkNode(Node):
 
     def _send_cmd(self) -> None:
         """서보 명령 발행(200 Hz, 기동·hold·주행 모든 모드). 진단용 스윙 PD 요구 토크(tau_sw)도 같은 식으로 추정."""
-        if self.q is None or self.t0 is None:
-            return
+        if self.q is None or self.t0 is None or self.yielding:
+            return  # yielding: fall_mode:=joint 전도 중 /walk/joint_cmd는 fall_recovery 차례
         now = self._now()
         t = now - self.t0
         lam = blend(t) if self.mode == "run" else 0.0
@@ -281,6 +331,8 @@ class WalkNode(Node):
         R = yaw_aligned(Rotation.from_quat([o.x, o.y, o.z, o.w]).as_matrix())
         self.tilt_deg = math.degrees(math.acos(max(-1.0, min(1.0, R[2, 2]))))
         w_B = np.array([msg.angular_velocity.x, msg.angular_velocity.y, msg.angular_velocity.z])
+        if self.mode == "hold":
+            self._hold_tick(now, self._age(self.joint_stamp))
         if self.mode != "run" or now - self.t0 < STANDUP_S:
             self._check_mode()
             return
@@ -467,6 +519,8 @@ class WalkNode(Node):
         fail_s = 0.0 if self.mpc_fail_since is None else self._now() - self.mpc_fail_since
         if supervise(fail_s, self.tilt_deg, self._age(self.imu_stamp), self._age(self.joint_stamp)) == "hold" or self.ik_fail_run > IK_FAIL_HOLD:
             self.mode = "hold"
+            self.hold_cause = walk_hold_cause(fail_s, self.tilt_deg, self._age(self.imu_stamp), self._age(self.joint_stamp), self.ik_fail_run)
+            self.release.reset()
             self.tau_ff = np.zeros(12)
             self.get_logger().warning(
                 f"hold: mpc_fail_s={fail_s:.2f} tilt={self.tilt_deg:.1f} imu_age={self._age(self.imu_stamp):.2f} "
