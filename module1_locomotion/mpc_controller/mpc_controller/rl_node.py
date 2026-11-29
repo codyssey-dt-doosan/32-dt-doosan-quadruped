@@ -24,6 +24,7 @@ from sensor_msgs.msg import Imu, JointState
 from std_msgs.msg import Float64MultiArray, String
 
 from mpc_controller import rl_policy, sim2sim
+from mpc_controller.fall_link import fall_resume  # noqa: F401 — test_rl_node가 rl_node에서 import
 from mpc_controller.balance_node import BLEND_S, KD_START, KP_START, STANDUP_S, blend, gz_unpause, q_startup, supervise
 from mpc_controller.joint_servo import pack_cmd
 from mpc_controller.legged_model import JOINTS
@@ -44,14 +45,6 @@ def rl_supervise(tilt_deg, imu_age_s, joint_age_s, finite, cfg) -> str:
     if not finite:
         return "hold"
     return supervise(0.0, tilt_deg, imu_age_s, joint_age_s, tilt_max_deg=cfg["tilt_max_deg"])
-
-
-def fall_resume(status: str, fall_seen: bool) -> tuple:
-    """hold 중 fall_recovery 상태 → (지금 재개, fall_seen). hold 뒤 fallen·recovering을 본 다음의 recovered만 재개.
-    센서 끊김 hold는 fall_recovery가 안 움직이므로 계속 hold."""
-    if status in ("fallen", "recovering"):
-        return False, True
-    return status == "recovered" and fall_seen, fall_seen
 
 
 def resolve_policy(path: str, share_dir: Path) -> Path:
