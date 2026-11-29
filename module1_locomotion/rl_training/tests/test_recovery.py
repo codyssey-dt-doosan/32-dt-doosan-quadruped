@@ -213,3 +213,18 @@ def test_episode_end_failure_demotes_level(env):
     env._reset_idx(torch.ones(env.num_envs, dtype=torch.bool, device=env.device))
     assert (env.level == 1).all()
     env.level[:] = 0
+
+
+def test_rollout_counts_sim_error_envs_as_failures(env, monkeypatch):
+    # 후속 리뷰 I-1: 풀 없는 eval에서 시뮬 오류 env는 기립 자세로 리셋돼 성공으로 집계되던 것
+    import eval_recovery
+    runner = make_runner(num_envs=2, cpu=True, task="recovery", recovery={**cfgs.RECOVERY, "bank_per_bucket": 0})
+    monkeypatch.setattr(eval_recovery, "HORIZON_S", 0.1)
+    monkeypatch.setattr(eval_recovery, "recovered_within", lambda *a, **k: torch.ones(2, dtype=torch.bool))
+    real_step = runner.env.step
+
+    def step(a):
+        obs, rew, dones, extras = real_step(a)
+        return obs, rew, torch.tensor([True, False], device=dones.device), extras
+    monkeypatch.setattr(runner.env, "step", step)
+    assert eval_recovery.rollout(runner, 90.0).tolist() == [False, True]

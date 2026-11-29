@@ -33,7 +33,8 @@ def recovered_within(tilt, pose_err, z, dt, hold_s=0.5, tilt_deg=20.0, pose_tol=
 def rollout(runner, roll_deg: float) -> torch.Tensor:
     env = runner.env
     n = env.num_envs
-    pos, quat, dof, settled, _ = env._settle(torch.full((n,), roll_deg))
+    pos, quat, dof, settled, ok = env._settle(torch.full((n,), roll_deg))
+    failed = ~ok.cpu()  # 안착 중 시뮬 오류 env는 실패
     env._randomize(None)  # 안착용 감쇠 → 공칭 게인
     env.reset()
     env._place(torch.arange(n, device=env.device), pos, quat, dof)  # 안착 포즈를 env 순서대로(무작위 복원추출 없이)
@@ -43,11 +44,12 @@ def rollout(runner, roll_deg: float) -> torch.Tensor:
     tilt, err, z = [], [], []
     for _ in range(round(HORIZON_S / env.dt)):
         a = torch_actor_mean(runner, env.get_observations()["policy"]).to(env.device)
-        env.step(a)
+        _, _, dones, _ = env.step(a)
+        failed |= dones.cpu()  # 지평 5 s < 에피소드 6 s라 리셋 = 시뮬 오류 — 풀 없이 기립 자세로 리셋되니 실패로 센다
         tilt.append(tilt_of(env.projected_gravity).cpu())
         err.append((env.dof_pos - env.default_dof_pos).abs().max(dim=1).values.cpu())
         z.append(env.base_pos[:, 2].cpu())
-    return recovered_within(torch.stack(tilt), torch.stack(err), torch.stack(z), env.dt)
+    return recovered_within(torch.stack(tilt), torch.stack(err), torch.stack(z), env.dt) & ~failed
 
 
 def main(argv=None) -> int:
