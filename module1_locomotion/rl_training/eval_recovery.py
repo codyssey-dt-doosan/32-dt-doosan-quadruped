@@ -11,7 +11,7 @@ import torch
 
 import cfgs
 from export import drift, make_runner, torch_actor_mean
-from recovery_env import tilt_of
+from recovery_env import bucket_of, tilt_of
 
 ROLLS = (60.0, -60.0, 90.0, -90.0, 120.0, -120.0, 180.0)
 HORIZON_S, GATE = 5.0, 0.95
@@ -33,10 +33,13 @@ def recovered_within(tilt, pose_err, z, dt, hold_s=0.5, tilt_deg=20.0, pose_tol=
 def rollout(runner, roll_deg: float) -> torch.Tensor:
     env = runner.env
     n = env.num_envs
-    pos, quat, dof, _, _ = env._settle(torch.full((n,), roll_deg))
+    pos, quat, dof, settled, _ = env._settle(torch.full((n,), roll_deg))
     env._randomize(None)  # 안착용 감쇠 → 공칭 게인
-    env.pose_bank = {"base_pos": pos, "base_quat": quat, "dof_pos": dof}
     env.reset()
+    env._place(torch.arange(n, device=env.device), pos, quat, dof)  # 안착 포즈를 env 순서대로(무작위 복원추출 없이)
+    env._update_observation()
+    b = [bucket_of(float(t)) for t in settled]
+    print(f"roll {roll_deg:+.0f}° 안착 후 기울기: 엎드림 {b.count(0)} · 옆 {b.count(1)} · 뒤집힘 {b.count(2)} · 그 사이 {b.count(None)}")
     tilt, err, z = [], [], []
     for _ in range(round(HORIZON_S / env.dt)):
         a = torch_actor_mean(runner, env.get_observations()["policy"]).to(env.device)
