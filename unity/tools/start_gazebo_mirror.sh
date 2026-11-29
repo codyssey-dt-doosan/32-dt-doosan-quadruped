@@ -15,6 +15,8 @@ SLOPE_DEG="${SLOPE_DEG:-0.0}"
 # 경사로 통과 판정(⑤-2): unity_plant는 위층 순찰이라 기본으로 켠다 — 켜면 /elevation_map 값이 막힘 표시
 if [ "$WORLD" = "unity_plant" ]; then TRAV="${TRAV:-true}"; else TRAV="${TRAV:-false}"; fi
 RTF="${RTF:-0.5}"
+# 점검 노드(옵트인): Unity가 계산한 가스·열화상을 ROS inspection_ros가 판정해 /inspection/status로 Unity HUD에 돌려준다
+INSPECT="${INSPECT:-false}"
 # 컨테이너(compose.yaml)는 0.0.0.0 — 호스트 노출은 compose의 127.0.0.1 포트 매핑이 막는다
 BIND_HOST="${BIND_HOST:-127.0.0.1}"
 
@@ -46,17 +48,24 @@ echo "=== Starting Native Gazebo <-> Unity <-> Three.js Bridge (:9090 WS, :8090 
 python3 "$REPO_ROOT/unity/tools/gazebo_unity_bridge.py" --host "$BIND_HOST" --ws-port 9090 --video-port 8090 &
 BRIDGE_PID=$!
 
+INSP_PID=""
+if [ "$INSPECT" = "true" ]; then
+  echo "=== Starting ROS inspection node (Unity gas·thermal -> /inspection/status) ==="
+  INSPECTION_CONFIG="$REPO_ROOT/unity/config/inspection.json" python3 "$REPO_ROOT/unity/tools/inspection_ros.py" &
+  INSP_PID=$!
+fi
+
 echo "=== Starting Three.js Monitoring Dashboard (:8080) ==="
 (cd "$REPO_ROOT/monitoring/web" && exec python3 -m http.server 8080 --bind "$BIND_HOST") &
 WEB_PID=$!
 
 cleanup() {
   echo "Stopping Gazebo Mirror stack..."
-  kill "$WEB_PID" "$BRIDGE_PID" "$GZ_PID" 2>/dev/null || true
+  kill "$WEB_PID" "$BRIDGE_PID" "$GZ_PID" $INSP_PID 2>/dev/null || true
   pkill -f "gz sim" 2>/dev/null || true
   # ros2 launch가 SIGTERM에 legged 노드(elevation_map·gait·mpc·fall_recovery·patrol)를 남겨 고아가 된다
   pkill -f "walk_node|joint_servo|parameter_bridge|_node --ros-args|robot_state_publisher" 2>/dev/null || true
-  wait "$WEB_PID" "$BRIDGE_PID" "$GZ_PID" 2>/dev/null || true
+  wait "$WEB_PID" "$BRIDGE_PID" "$GZ_PID" $INSP_PID 2>/dev/null || true
 }
 trap cleanup EXIT INT TERM
 

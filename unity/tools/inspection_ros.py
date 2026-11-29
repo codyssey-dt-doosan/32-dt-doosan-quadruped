@@ -3,6 +3,7 @@
 from collections import deque
 import json
 import math
+import os
 from pathlib import Path
 import time
 import cv2
@@ -22,7 +23,8 @@ from native_gauge_reader import read_native_gauges
 class Inspection(Node):
     def __init__(self):
         super().__init__('unity_plant_inspection')
-        self.cfg=json.loads(Path('/workspace/unity-config/inspection.json').read_text())
+        # 기본은 Docker(compose inspection) 경로, 네이티브 미러는 start_gazebo_mirror.sh가 저장소 unity/config/inspection.json을 넘긴다
+        self.cfg=json.loads(Path(os.environ.get('INSPECTION_CONFIG','/workspace/unity-config/inspection.json')).read_text())
         self.clock=0.;self.last_clock=-1.;self.phase='';self.speed=0.
         self.values={'gauge_bar':0.,'temperature_c':0.,'gas_ppm':0.,'exposure_ppm_s':0.}
         self.received={};self.window=deque(maxlen=7);self.previous_gas_time=None;self.previous_ppm=0.

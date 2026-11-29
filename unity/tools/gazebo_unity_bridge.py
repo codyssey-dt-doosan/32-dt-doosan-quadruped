@@ -203,6 +203,9 @@ class BridgeHub:
                     arr = np.frombuffer(raw, dtype=dtype)
                     if arr.size == w * h:
                         pixels = arr.reshape(h, w)
+                        if self.ros_node is not None and np.isfinite(pixels).all():
+                            # 미러에선 Gazebo 열화상이 L8(밝기)뿐이라 ROS 점검 노드(inspection_ros)에 Unity 온도 지도를 준다
+                            self.ros_node.publish_thermal(w, h, raw, bool(msg.get("is_bigendian")))
                         jpg = render_thermal_jpeg(pixels)
                         if jpg:
                             self.frames.put("/thermal/color", jpg, source_priority=2)
@@ -214,7 +217,13 @@ class BridgeHub:
             return
 
         if topic == "/gas/concentration":
-            asyncio.ensure_future(self.broadcast(topic, msg, exclude_ws=ws))
+            # ROS로만 보낸다 — 대시보드는 /gas/concentration 구독(아래)으로 받으므로 직접 중계하면 두 번 간다
+            try:
+                ppm = float(msg.get("data"))
+            except (TypeError, ValueError):
+                return
+            if self.ros_node is not None and math.isfinite(ppm) and ppm >= 0.0:
+                self.ros_node.publish_gas(ppm)
             return
 
         if topic in ("/mission/status", "/inspection/gauge", "/inspection/thermal_alert"):
@@ -232,6 +241,8 @@ class GazeboUnityBridgeNode(Node):
         self._joint_count = 0
 
         self.pub_cmd = self.create_publisher(Twist, "/cmd_vel", 10)
+        self.pub_gas = self.create_publisher(Float32, "/gas/concentration", 10)
+        self.pub_thermal = self.create_publisher(Image, "/thermal/image", qos_profile_sensor_data)
 
         self.create_subscription(Odometry, "/odom", self._on_odom, qos_profile_sensor_data)
         self.create_subscription(JointState, "/joint_states", self._on_joints, qos_profile_sensor_data)
@@ -243,6 +254,7 @@ class GazeboUnityBridgeNode(Node):
         self.create_subscription(Float32, "/inspection/gauge", lambda m: hub.broadcast_from_thread("/inspection/gauge", {"data": float(m.data)}), 10)
         self.create_subscription(Bool, "/inspection/thermal_alert", lambda m: hub.broadcast_from_thread("/inspection/thermal_alert", {"data": bool(m.data)}), 10)
         self.create_subscription(Float32, "/gas/concentration", lambda m: hub.broadcast_from_thread("/gas/concentration", {"data": float(m.data)}), 10)
+        self.create_subscription(String, "/inspection/status", lambda m: hub.broadcast_from_thread("/inspection/status", {"data": m.data}), 10)
         # Fallback Gazebo camera streams (overridden automatically whenever Unity streams higher-priority frames)
         self.create_subscription(Image, "/camera/image", self._on_gz_rgb, qos_profile_sensor_data)
         self.create_subscription(Image, "/thermal/image", self._on_gz_thermal, qos_profile_sensor_data)
@@ -257,6 +269,18 @@ class GazeboUnityBridgeNode(Node):
         msg.linear.y = max(-0.5, min(0.5, vy))
         msg.angular.z = max(-2.0, min(2.0, wz))
         self.pub_cmd.publish(msg)
+
+    def publish_gas(self, ppm: float) -> None:
+        self.pub_gas.publish(Float32(data=ppm))
+
+    def publish_thermal(self, width: int, height: int, raw: bytes, is_bigendian: bool) -> None:
+        msg = Image()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.header.frame_id = "camera_optical_frame"
+        msg.width, msg.height, msg.encoding, msg.step = width, height, "32FC1", width * 4
+        msg.is_bigendian = int(is_bigendian)
+        msg.data = raw
+        self.pub_thermal.publish(msg)
 
     def _on_odom(self, msg: Odometry) -> None:
         now = time.monotonic()

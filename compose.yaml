@@ -1,5 +1,5 @@
 # Gazebo + ROS 2 스택 + Unity 미러 브리지를 한 컨테이너로 — 2대 분리 시연·팀원 재현성 (README "Docker")
-# MODE·WORLD·RTF·TRAV·SLOPE_DEG는 호스트에 설정했을 때만 넘어가고, 기본값은 start_gazebo_mirror.sh에 있다
+# MODE·WORLD·RTF·TRAV·SLOPE_DEG·INSPECT는 호스트에 설정했을 때만 넘어가고, 기본값은 start_gazebo_mirror.sh에 있다
 # unity/compose.yaml(rosbridge)과 같은 호스트 포트 9090·8090을 쓴다 — 하나만 띄운다
 services:
   sim:
@@ -21,4 +21,5 @@ services:
       RTF:
       TRAV:
       SLOPE_DEG:
+      INSPECT:
     command: [bash, /workspace/unity/tools/start_gazebo_mirror.sh]
