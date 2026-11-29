@@ -137,3 +137,20 @@ def test_place_sets_poses_in_env_order(env):  # M-2: eval이 안착 포즈를 �
     env._update_observation()
     got = torch.rad2deg(torch.acos(torch.clamp(-env.projected_gravity[:, 2], -1, 1)))
     assert torch.allclose(got, tilt, atol=1e-3)
+
+
+# ---- Task 9 스모크 진단 수정 ----
+def test_settle_joints_near_nominal(env):
+    # URDF 한계 안 균등이면 thigh가 등 위로 접힌(2.6 rad) 비현실 자세가 대부분 — Gazebo 전도는 hold(Q_NOM)에서 시작한다
+    torch.manual_seed(0)
+    env.robot.set_dofs_position(env.default_dof_pos.repeat(env.num_envs, 1), env.motors_dof_idx, zero_velocity=True)
+    dof = env._sample_dofs(env.num_envs)
+    spread = cfgs.RECOVERY["joint_spread"]
+    assert (dof - env.default_dof_pos).abs().max() <= spread + 1e-6
+    assert torch.all(dof >= env.dof_lower - 1e-6) and torch.all(dof <= env.dof_upper + 1e-6)
+
+
+def test_height_reward_signal_when_lying(env):  # 엎드린 z ≈ 0.1에서도 높이 보상 신호가 남는다(σ² 0.01이면 0.004)
+    env.base_pos[:, 2] = 0.1
+    env.projected_gravity[:] = torch.tensor([0.0, 0.0, -1.0])
+    assert env._reward_height().min() > 0.2

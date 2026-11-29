@@ -73,7 +73,8 @@ def get_cfgs(s2s: dict, dr: bool = True, terrain: dict | None = None) -> tuple[d
 
 # 관절 기립 전용(로드맵 5). kp·kd는 export 때 npz에 박히는 sim2sim 사본에만 — 보행 sim2sim.json은 그대로
 RECOVERY = {"kp": 20.0, "kd": 0.5, "episode_length_s": 6.0, "roll_min_deg": 40.0, "roll_max_deg": 180.0, "pitch_max_deg": 25.0,
-            "settle_s": 1.5, "bank_per_bucket": 512, "settle_kd": 2.0, "pose_tol": 0.45}
+            "settle_s": 1.5, "bank_per_bucket": 512, "settle_kd": 2.0, "pose_tol": 0.45,
+            "joint_spread": 0.6}  # 안착 시작 관절 = Q_NOM ± joint_spread(Gazebo 전도는 hold의 Q_NOM에서 시작)
 
 
 def recovery_sim2sim(s2s: dict) -> dict:
@@ -88,7 +89,7 @@ def get_recovery_cfgs(s2s: dict, dr: bool = True) -> tuple[dict, dict, dict, dic
     env_cfg["dr"] = {**env_cfg["dr"], "push_vel": 0.0}
     command_cfg.update(lin_vel_x_range=[0.0, 0.0], lin_vel_y_range=[0.0, 0.0], ang_vel_range=[0.0, 0.0])
     reward_cfg = {
-        "height_target": s2s["base_init_z"], "height_gate_deg": 72.0, "nominal_gate_deg": 30.0, "nominal_gate_z": 0.24,
+        "height_target": s2s["base_init_z"], "height_sigma2": 0.04, "height_gate_deg": 72.0, "nominal_gate_deg": 30.0, "nominal_gate_z": 0.24,
         # 시작값(로드맵 5 계획 Task 7) — 스모크·본 학습에서 고친다
         "reward_scales": {"upright": 2.0, "height": 1.0, "nominal": 0.5, "still": 0.5, "dof_vel": -1e-3,
                           "dof_acc": -2.5e-7, "action_rate": -0.01, "torques": -2e-4, "dof_power": -4e-5},
