@@ -1,4 +1,4 @@
-"""PPO 학습. 사용: python train.py -e EXP [-b 4096] [--max-iterations N] [--log-dir DIR] [--resume | --init-from PATH [--init-optimizer]] [--save-interval 50] [--cpu] [--terrain]
+"""PPO 학습. 사용: python train.py -e EXP [-b 4096] [--max-iterations N] [--log-dir DIR] [--resume | --init-from PATH [--init-optimizer]] [--save-interval 50] [--cpu] [--terrain | --task recovery]
 실행 폴더 = <log-dir>/<EXP>. 같은 실험명이 있으면 지우지 않고 거부한다(--resume로 이어 학습).
 --resume은 sim2sim.json과 학습 코드(provenance.json)가 run 시작 때와 같을 때만 이어 간다.
 --init-from은 새 run을 다른 run 체크포인트의 actor·critic 가중치로 시작한다(optimizer 초기화·iteration 0, 출처는 provenance.json init_from)."""
@@ -12,11 +12,12 @@ import subprocess
 from pathlib import Path
 
 import cfgs
-from export import drift, git_head, make_runner
+from export import TASKS, drift, git_head, make_runner, task_sim2sim
 
 HERE = Path(__file__).resolve().parent
 # 바뀌면 같은 run을 이어 학습하지 않는다(보상·PPO·env 식·동역학, make_runner의 gs.init, Genesis·rsl_rl 버전)
-CODE = ("go2_box_env.py", "cfgs.py", "mirror.py", "terrain.py", "train.py", "export.py", "assets/go2_box.urdf", "requirements.txt")
+CODE = ("go2_box_env.py", "recovery_env.py", "cfgs.py", "mirror.py", "terrain.py", "train.py", "export.py", "assets/go2_box.urdf",
+        "requirements.txt")
 # --init-from 새 Adam의 시작 lr: 첫 걸음이 모든 파라미터를 ≈ lr·sign(g)만큼 움직여 1e-3이면 iter 0 KL ≈ 1(desired 0.01의 100배)
 # → lr이 1e-5 하한으로 붕괴했다(실측). rsl-rl adaptive가 KL < desired/2인 미니배치마다 1.5배씩 올린다
 INIT_FROM_LR = 1e-5
@@ -29,15 +30,17 @@ def provenance() -> dict:
             "code": {f: hashlib.sha256((HERE / f).read_bytes()).hexdigest() for f in CODE}}
 
 
-def code_drift(run_dir, terrain: bool = False) -> list:
-    """run 시작 때 남긴 provenance.json과 지금 학습 코드가 다른 파일, 지형 모드가 다르면 "--terrain". 기록이 없으면 그 사실을 돌려준다."""
+def code_drift(run_dir, terrain: bool = False, task: str = "walk") -> list:
+    """run 시작 때 남긴 provenance.json과 지금 학습 코드가 다른 파일, 지형 모드가 다르면 "--terrain", task가 다르면 "--task".
+    기록이 없으면 그 사실을 돌려준다."""
     p = Path(run_dir) / "provenance.json"
     if not p.exists():
         return ["provenance.json 없음"]
     saved = json.loads(p.read_text())
     now = provenance()["code"]
     keys = sorted(f for f in saved["code"].keys() | now.keys() if saved["code"].get(f) != now.get(f))
-    return keys + (["--terrain"] if saved.get("terrain", False) != terrain else [])  # 옛 run은 평지
+    return (keys + (["--terrain"] if saved.get("terrain", False) != terrain else [])  # 옛 run은 평지
+            + (["--task"] if saved.get("task", "walk") != task else []))  # 옛 run은 보행
 
 
 def default_log_dir() -> Path:
@@ -82,6 +85,7 @@ def main(argv=None):
     ap.add_argument("--save-interval", type=int, default=50)
     ap.add_argument("--cpu", action="store_true")
     ap.add_argument("--terrain", action="store_true", help="지형 커리큘럼(cfgs.get_terrain_cfg), 없으면 평지")
+    ap.add_argument("--task", choices=TASKS, default="walk", help="recovery: 관절 기립 정책(RecoveryEnv, 평지)")
     ap.add_argument("--init-from", type=Path, help="새 run을 이 체크포인트의 actor·critic 가중치로 시작(보상이 바뀐 파인튜닝)")
     ap.add_argument("--init-optimizer", action="store_true", help="--init-from에서 optimizer 상태까지 불러온다")
     a = ap.parse_args(argv)
@@ -89,20 +93,23 @@ def main(argv=None):
         ap.error("--resume과 --init-from은 같이 쓸 수 없다")
     if a.init_optimizer and not a.init_from:
         ap.error("--init-optimizer는 --init-from과 같이 쓴다")
+    if a.task == "recovery" and a.terrain:
+        ap.error("--task recovery는 평지 전용(--terrain 없이)")
     if a.init_from and not a.init_from.is_file():  # run 폴더를 만들기 전에
         ap.error(f"--init-from {a.init_from} 없음")
 
-    prov, s2s = provenance(), cfgs.load_sim2sim()  # Genesis 빌드(수십 초) 전, 이 프로세스가 import한 코드 기준
+    prov, s2s = provenance(), task_sim2sim(a.task)  # Genesis 빌드(수십 초) 전, 이 프로세스가 import한 코드 기준
     run_dir = a.log_dir / a.exp_name
     ckpt = prepare_log_dir(run_dir, a.resume)
     prov["terrain"] = a.terrain  # 재연결 때 --terrain을 빠뜨리면 험지 run을 평지로 이어 학습한다
-    if ckpt is not None and (keys := drift(run_dir) + code_drift(run_dir, a.terrain)):
+    prov["task"] = a.task
+    if ckpt is not None and (keys := drift(run_dir, a.task) + code_drift(run_dir, a.terrain, a.task)):
         raise SystemExit(f"run 시작 때와 다르다(sim2sim.json·학습 코드): {', '.join(keys)} — "
                          f"provenance.json의 git 커밋으로 맞추거나 새 -e로 시작")
 
     train_cfg = cfgs.get_train_cfg(a.exp_name, a.max_iterations)
     train_cfg["save_interval"] = a.save_interval
-    runner = make_runner(a.num_envs, a.cpu, dr=True, log_dir=str(run_dir), train_cfg=train_cfg,
+    runner = make_runner(a.num_envs, a.cpu, dr=True, log_dir=str(run_dir), train_cfg=train_cfg, task=a.task,
                          terrain=cfgs.get_terrain_cfg() if a.terrain else None)  # env_cfg["terrain"]
     if ckpt is None:
         if a.init_from:

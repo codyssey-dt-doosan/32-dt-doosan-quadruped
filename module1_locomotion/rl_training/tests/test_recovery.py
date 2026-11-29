@@ -71,3 +71,53 @@ def test_recovery_env_starts_fallen_and_never_terminates_early(env):
     for _ in range(50):
         env.step(torch.zeros(8, 12))
     assert not env.reset_buf.any()
+
+
+# ---- Task 8: --task recovery(train·export)·eval_recovery ----
+import json  # noqa: E402
+
+import export  # noqa: E402
+from eval_recovery import recovered_within  # noqa: E402
+from export import drift, make_runner, task_sim2sim  # noqa: E402
+from mpc_controller import rl_policy  # noqa: E402
+from train import code_drift, provenance  # noqa: E402
+
+
+def test_task_sim2sim():
+    assert task_sim2sim("walk") == S2S and task_sim2sim("recovery") == cfgs.recovery_sim2sim(S2S)
+
+
+def test_drift_recovery_uses_recovery_gains(tmp_path, monkeypatch):
+    monkeypatch.setitem(cfgs.RECOVERY, "kp", 45.0)
+    monkeypatch.setitem(cfgs.RECOVERY, "kd", 1.0)
+    (tmp_path / "sim2sim.json").write_text(json.dumps(task_sim2sim("recovery")))
+    assert drift(tmp_path, task="recovery") == []
+    assert set(drift(tmp_path, task="walk")) >= {"kp", "kd"}
+
+
+def test_code_drift_flags_task_change(tmp_path):
+    (tmp_path / "provenance.json").write_text(json.dumps({**provenance(), "task": "walk"}))
+    assert "--task" in code_drift(tmp_path, task="recovery") and code_drift(tmp_path, task="walk") == []
+    (tmp_path / "provenance.json").write_text(json.dumps(provenance()))  # task 키 없는 옛 run = walk
+    assert code_drift(tmp_path) == [] and "--task" in code_drift(tmp_path, task="recovery")
+
+
+def test_export_recovery_embeds_recovery_gains(tmp_path, monkeypatch, env):  # env: gs.init 먼저
+    monkeypatch.setitem(cfgs.RECOVERY, "kp", 45.0)
+    run = tmp_path / "rec_x"
+    run.mkdir()
+    (run / "sim2sim.json").write_text(json.dumps(task_sim2sim("recovery")))
+    (run / "provenance.json").write_text(json.dumps({"git": "abc", "dirty": False, "code": {}, "task": "recovery"}))
+    runner = make_runner(num_envs=2, cpu=True, task="recovery", recovery={**cfgs.RECOVERY, "bank_per_bucket": 0})
+    runner.save(str(run / "model_0.pt"))
+    out = tmp_path / "r.npz"
+    assert export.main(["--task", "recovery", "--run-dir", str(run), "--ckpt", "model_0.pt", "--out", str(out)]) == 0
+    _, cfg = rl_policy.load(out)
+    assert cfg["kp"] == 45.0 and rl_policy.load_meta(out)["task"] == "recovery"
+
+
+def test_recovered_window_needs_pose_and_hold():
+    assert not recovered_within(tilt=[10] * 20, pose_err=[0.6] * 20, z=[0.3] * 20, dt=0.02, hold_s=0.5)  # 자세 미달
+    assert not recovered_within(tilt=[10] * 20, pose_err=[0.3] * 20, z=[0.3] * 20, dt=0.02, hold_s=0.5)  # 0.4 s뿐
+    assert recovered_within(tilt=[10] * 30, pose_err=[0.3] * 30, z=[0.3] * 30, dt=0.02, hold_s=0.5)
+    assert not recovered_within(tilt=[10] * 30, pose_err=[0.3] * 30, z=[0.2] * 30, dt=0.02, hold_s=0.5)  # 낮음
