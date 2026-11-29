@@ -13,7 +13,7 @@
 | MPC: 발 힘·토크 예측 제어 | `walk.launch.py` SRB 볼록 MPC(Cheetah-3식, 13상태, 발 힘 12×N, osqp, 50 Hz 재계획), 지지 발 τ = −Jᵀf, `joint_servo` 1 kHz 토크 루프. 내비게이션은 운동학 샘플링 MPC(`mpc_controller_node`, 2 s 지평) | 평지 (v,w) 4조합 오차 <5%, 경사 15° 완주 3/3, 밀기 20 N 기울기 1.1° — mpc_controller README "지평 MPC 보행" | 완료(지평은 편차 1) |
 | MPC: 외란·무게중심 변화 | SRB 모델 `com_offset`(0,0,−0.04)·경사 `com_shift`, 기립 `pitch_offset`, 50 Hz 재계획 피드백(온라인 질량·CoM 추정은 없음). 시험용 `walk.launch` `payload_kg`·`payload_xyz`, `walk_metrics --push` | 기립 밀기 +y 20 N×0.5 s·경사 15° `pitch_offset` ±5° PASS. 보행(v 0.3, RTF 0.5) 중 +y 밀기 20·30·40 N×0.5 s(최대 20 N·s, 기울기 ≤7.1°·2 s 뒤 속도 오차 3.0~3.3%)·모르는 짐 +1·+2·+3 kg(+23%, 오차 4.5~5.1%)·+2 kg 앞 0.1 m(오차 0.9~1.1%, 기울기 2.6~2.8°) 유효(`jgap` ≤10 ms) 31/33 PASS(원시 32/43, 유효 FAIL은 QP 지연 1·서보 포화 1, 전도 없음) | 완료 |
 | MPC 튜닝 코드 | `walk.launch.py` 인자(`q_weights`·`q_weights_walk`·`alpha`·`height`·`k_raibert`·`v_gain`·`lift`·`stride_hz`), 측정 스크립트 `scripts/walk_metrics.py`·`balance_metrics.py` | mpc_controller README "실측 확정 튜닝"에 바꾼 값마다 실측 근거 | 완료 |
-| Fall Recovery | `fall_recovery` — 기울기 > 60°가 0.3 s 지속되면 `fallen`, 1.5 s 뒤 Gazebo `set_pose`로 세우고 20° 이내 0.5 s 유지면 `recovered`, 최대 3회. 경사·플랫폼은 누운 몸체 z로 세울 높이 보정 | corridor 강제 전도 5/5(평균 2.8 s), unity_plant 플랫폼 1/1, RL 보행 재개 3/3 | 부분(편차 3) |
+| Fall Recovery | `fall_recovery` — 기울기 > 60°가 0.3 s 지속되면 `fallen`, 1.5 s 뒤 Gazebo `set_pose`로 세우고 20° 이내 0.5 s 유지면 `recovered`, 최대 3회. 경사·플랫폼은 누운 몸체 z로 세울 높이 보정. 다리 스택은 옵트인 `fall_mode:=joint`로 관절 기립(RL 기립 정책 `recovery_v1`) 뒤 `walk_node`·`rl_node` 재개 | corridor 강제 전도 5/5(평균 2.8 s), unity_plant 플랫폼 1/1. 관절 기립(Docker, RTF 0.5) ±90·180° rl 30/30·mpc 29/30, 벽시계 3.2~3.8 s(set_pose 5.6 s), 서보 끊김 0, 재개 뒤 v 0.29~0.33 | 완료(기본 velocity 스택은 set_pose — 편차 3) |
 | 보너스 #8 RL 보행 | `rl_training`(Genesis PPO) → `walk.launch.py controller:=rl` | G3 험지 RL PASS 15/30·전도 2 vs MPC 6/30·전도 14 | 완료 |
 
 ## 편차와 이유
@@ -25,7 +25,7 @@
 2. **발 디딤을 지도에서 고르지 않는다.** 착지점은 속도 기반 Raibert 휴리스틱으로 정하고, 착지 4점으로 추정한 지형 평면에 투영한다. 지도에서 셀 기울기·가장자리를 보고 고르는 방식은 구현하지 않았다.
    - 지도는 경로 단계에서 쓴다. `traversability`가 턱·낙차·가파른 셀을 막힘으로 표시하면 플래너가 그 셀을 지나는 경로를 버린다. 그래서 발이 막힌 셀로 가는 일은 경로 단계에서 걸러진다.
    - 밟은 자리 높이를 기록해 착지에 쓰는 `step_anchor`는 구현했지만, 실측에서 이득 근거가 없어 기본 꺼짐이다(mpc_controller README `step_anchor`).
-3. **전도 회복은 관절 기립이 아니라 자세 리셋이다.** 기본 통합 스택(`locomotion:=velocity`)은 몸체 속도를 직접 넣는 모델이라 다리 관절 구동이 없다. 그래서 `set_pose` 리셋이 회복 수단이다. 관절 토크 제어(`walk`·`balance`)는 생겼지만, 누운 자세에서 관절로 일어서는 시퀀스는 아직 없다.
+3. **기본 스택의 전도 회복은 자세 리셋이다.** 기본 통합 스택(`locomotion:=velocity`)은 몸체 속도를 직접 넣는 모델이라 다리 관절 구동이 없다. 그래서 `set_pose` 리셋이 회복 수단이다. 다리 스택(`walk.launch.py`)은 옵트인 `fall_recovery:=true fall_mode:=joint`로 관절 토크 기립(RL 기립 정책)을 한다(fall_recovery README).
 4. **보행 모드는 trot 하나다.** 대각 2발 지지 trot(duty 0.5, 3 Hz)으로 고정했다.
    - 느리게 가야 하는 상황(경사·회전·장애물 근처)은 보행 위상을 바꾸는 대신 위층 `speed_schedule`이 `v_slow`로 감속해서 처리한다(mpc_controller README "상황별 속도 상한").
    - Crawl(3발 지지) 전환은 구현하지 않았다. 3발 지지는 정적 안정 여유가 크지만 속도가 낮다. 이번 실패 사례(경사로 이탈·틈 끼임)는 속도를 줄이는 것으로 해소됐다(v_max 0.8 0/3 → speed_schedule 3/3).

@@ -113,6 +113,22 @@ model_2800에서 ①·②·③을 잡으려고 파인튜닝했다(설계·계획
 
 - `model_1150`을 `../mpc_controller/policies/rough_v3.npz`로 export했다(meta `init_from` = rough_v2 model_1050). 경사 자세 대신 계단이 약해졌다(G3에서 계단 전도 위험). Gazebo 결과는 `mpc_controller` README에 있다
 
+## 관절 기립 정책 (`--task recovery`, 로드맵 5)
+
+`recovery_env.py`의 `RecoveryEnv`(Go2BoxEnv 상속 — 같은 PD·지연·DR·관측 45 + privileged 5)로 넘어진 자세에서 6 s 동안 뒤집고 일어서 Q_NOM 정지까지 학습한다. 결과 `mpc_controller/policies/recovery_v1.npz`는 `fall_recovery mode:=joint`가 쓴다.
+
+```bash
+python train.py -e recovery_v1 --task recovery --max-iterations 1500   # 평지 전용(--terrain 불가)
+python eval_recovery.py --run-dir DIR --ckpt model_N.pt [--n 64]      # 관문: ±60·±90·±120·180° 모두 ≥95%면 GATE PASS
+python export.py --task recovery --run-dir DIR --ckpt model_N.pt --out ../mpc_controller/policies/recovery_v1.npz
+```
+
+- 기립 전용 값은 `cfgs.RECOVERY`에만 있고 export 때 npz의 sim2sim 사본에 박힌다: kp 45·kd 1.5·action_scale 0.5(보행 `sim2sim.json` 20·0.5·0.25 그대로). calf 한계 −1.57 근처·hip ±0.85 와이드 푸시업까지 탐색·토크가 닿게 하려는 값이다. `train.py`·`drift`·export 모두 `task_sim2sim("recovery")`를 기준으로 쓴다
+- 커리큘럼(env별 레벨, 에피소드 끝에 서 있으면 승급·아니면 강등, 최고 레벨 성공은 무작위 레벨): 0 웅크림(발 딛고 < 25°) · 1 엎드림 · 2 옆 · 3 뒤집힘. 포즈 풀은 Q_NOM ± 0.6 관절에서 감쇠(kp 0·kd 2) 안착시킨 뒤 **안착 후** 기울기로 나눈다(관절 한계 안 균등이면 다리가 등 위로 접힌 비현실 자세가 대부분)
+- 보상: 1 − θ/π, 선형 높이 `clamp((z − 0.06)/0.275)·(기울기 < 75°)`, 발 접지 비율, 뒤집힌 구간(> 100°) Δupright/dt, Q_NOM·정지(기울기 < 30°·z > 0.24 게이트), 관절 속도·가속·행동 변화·토크 벌점(보행의 1/10)
+- **좌우 대칭 학습(mirror loss·증강)은 끈다**: 등·배처럼 mirror(obs) ≈ obs인 자세에서 대칭 행동을 강제해 '가만히 있기'로 수렴했다(스모크 std 1.0 → 0.16, Q_NOM 보상 0, 관문 0%). 좌우는 포즈 풀의 ±roll 50:50으로 덮는다
+- `recovery_v1` = run `rec_v1` model_1500(Colab L4, 4096 env × 1500 iter 약 40분, 학습 커밋 f266ea2 — rebase로 6fd56d2가 됨, rl_training 내용 같음. npz meta `train_git`은 옛 SHA). 관문 7조건 모두 100%. 커리큘럼 없이 300 iter 스모크 2회는 관문 0%, 커리큘럼 450 iter 스모크는 ±60~120° 88~100%·180° 0%
+
 ## 테스트
 
 ```bash
