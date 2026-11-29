@@ -72,14 +72,15 @@ def get_cfgs(s2s: dict, dr: bool = True, terrain: dict | None = None) -> tuple[d
 
 
 # 관절 기립 전용(로드맵 5). kp·kd는 export 때 npz에 박히는 sim2sim 사본에만 — 보행 sim2sim.json은 그대로
-RECOVERY = {"kp": 20.0, "kd": 0.5, "episode_length_s": 6.0, "roll_min_deg": 40.0, "roll_max_deg": 180.0, "pitch_max_deg": 25.0,
+# kp 45·kd 1.5·action_scale 0.5: calf 한계 −1.57 근처·hip ±0.85 와이드 푸시업까지 탐색·토크가 닿게(0.25면 1σ가 ±0.25 rad)
+RECOVERY = {"kp": 45.0, "kd": 1.5, "action_scale": 0.5, "max_level": 3, "episode_length_s": 6.0, "roll_min_deg": 40.0, "roll_max_deg": 180.0, "pitch_max_deg": 25.0,
             "settle_s": 1.5, "bank_per_bucket": 512, "settle_kd": 2.0, "pose_tol": 0.45,
             "joint_spread": 0.6}  # 안착 시작 관절 = Q_NOM ± joint_spread(Gazebo 전도는 hold의 Q_NOM에서 시작)
 
 
 def recovery_sim2sim(s2s: dict) -> dict:
-    """기립 정책용 sim2sim 사본: kp·kd만 RECOVERY 값. 입력은 건드리지 않는다."""
-    return {**s2s, "kp": RECOVERY["kp"], "kd": RECOVERY["kd"]}
+    """기립 정책용 sim2sim 사본: kp·kd·action_scale만 RECOVERY 값. 입력은 건드리지 않는다."""
+    return {**s2s, "kp": RECOVERY["kp"], "kd": RECOVERY["kd"], "action_scale": RECOVERY["action_scale"]}
 
 
 def get_recovery_cfgs(s2s: dict, dr: bool = True) -> tuple[dict, dict, dict, dict]:
@@ -89,10 +90,10 @@ def get_recovery_cfgs(s2s: dict, dr: bool = True) -> tuple[dict, dict, dict, dic
     env_cfg["dr"] = {**env_cfg["dr"], "push_vel": 0.0}
     command_cfg.update(lin_vel_x_range=[0.0, 0.0], lin_vel_y_range=[0.0, 0.0], ang_vel_range=[0.0, 0.0])
     reward_cfg = {
-        "height_target": s2s["base_init_z"], "height_sigma2": 0.04, "height_gate_deg": 72.0, "nominal_gate_deg": 30.0, "nominal_gate_z": 0.24,
-        # 시작값(로드맵 5 계획 Task 7) — 스모크·본 학습에서 고친다
-        "reward_scales": {"upright": 2.0, "height": 1.0, "nominal": 0.5, "still": 0.5, "dof_vel": -1e-3,
-                          "dof_acc": -2.5e-7, "action_rate": -0.01, "torques": -2e-4, "dof_power": -4e-5},
+        "height_gate_deg": 75.0, "feet_gate_deg": 75.0, "roll_gate_deg": 100.0, "nominal_gate_deg": 30.0, "nominal_gate_z": 0.24,
+        # 스모크 2회(관문 0%) 뒤: 탐색을 죽이던 dof_vel·dof_acc·action_rate·토크 벌점을 1/10로, 선형 높이·발 접지·뒤집힘 구르기 진행 추가
+        "reward_scales": {"upright": 2.0, "height": 2.0, "feet": 0.5, "roll_progress": 1.0, "nominal": 1.0, "still": 0.5,
+                          "dof_vel": -1e-4, "dof_acc": -2.5e-8, "action_rate": -1e-3, "torques": -2e-5, "dof_power": -4e-6},
     }
     return env_cfg, obs_cfg, reward_cfg, command_cfg
 
@@ -105,7 +106,7 @@ def get_terrain_cfg() -> dict:
             "max_init_level": 6}
 
 
-def get_train_cfg(exp_name: str, max_iterations: int) -> dict:
+def get_train_cfg(exp_name: str, max_iterations: int, task: str = "walk") -> dict:
     import mirror  # mirror가 모듈 로드 때 cfgs를 import하므로 순환을 피해 여기서
 
     return {
@@ -124,8 +125,11 @@ def get_train_cfg(exp_name: str, max_iterations: int) -> dict:
             "use_clipped_value_loss": True,
             "value_loss_coef": 1.0,
             # rough_v2: 좌우 거울 증강 + 거울 손실(rsl-rl Symmetry). env는 rsl-rl이 복사본에만 넣어 runner.cfg는 pickle된다
-            "symmetry_cfg": {"data_augmentation_func": mirror.data_augmentation, "use_data_augmentation": True,
-                             "use_mirror_loss": True, "mirror_loss_coeff": 10.0},
+            # recovery는 끈다: 등·배처럼 mirror(obs) ≈ obs인 자세에서 좌우 대칭 행동을 강제해 롤 토크 합 0(가만히 있기)으로
+            # 평균이 수렴했다(스모크 std 1.0 → 0.16). 좌우는 포즈 풀·커리큘럼의 ±roll 50:50으로 덮는다
+            "symmetry_cfg": None if task == "recovery" else {
+                "data_augmentation_func": mirror.data_augmentation, "use_data_augmentation": True,
+                "use_mirror_loss": True, "mirror_loss_coeff": 10.0},
         },
         "actor": {
             "class_name": "MLPModel",

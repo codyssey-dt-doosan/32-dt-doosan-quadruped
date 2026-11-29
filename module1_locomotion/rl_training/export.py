@@ -35,7 +35,7 @@ def make_runner(num_envs, cpu=False, dr=True, log_dir=None, train_cfg=None, task
     env_cfg, obs_cfg, reward_cfg, command_cfg = get(cfgs.load_sim2sim(), dr=dr)
     env_cfg.update(env_overrides)
     env = (RecoveryEnv if task == "recovery" else Go2BoxEnv)(num_envs, env_cfg, obs_cfg, reward_cfg, command_cfg)
-    return OnPolicyRunner(env, train_cfg or cfgs.get_train_cfg("export", 0), log_dir, device=gs.device)
+    return OnPolicyRunner(env, train_cfg or cfgs.get_train_cfg("export", 0, task), log_dir, device=gs.device)
 
 
 def drift(run_dir, task: str = "walk") -> list:
