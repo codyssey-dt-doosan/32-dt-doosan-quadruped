@@ -239,3 +239,9 @@ def test_joint_command_policy_and_hold_last_restamp():
     assert t == 2.0 and np.all(kp == 45.0) and np.all(kd == 1.0) and np.all(tau == 0.0)
     again = joint_command(RECOVERED, True, q=Q_NOM12, policy_cmd=None, last_cmd=out, now=2.1)
     assert again[0] == 2.1 and again[1:] == out[1:]
+
+
+def test_walk_cmd_subscription_keeps_more_than_own_latest():
+    # M-1: 자기 200 Hz 명령도 같은 토픽으로 돌아오므로 깊이 1이면 같은 틱의 보행 노드 명령이 밀려 핸드오버가 0.2 s 상한까지 겹친다
+    from fall_recovery.fall_recovery_node import WALK_CMD_SUB_QOS
+    assert WALK_CMD_SUB_QOS.depth >= 10

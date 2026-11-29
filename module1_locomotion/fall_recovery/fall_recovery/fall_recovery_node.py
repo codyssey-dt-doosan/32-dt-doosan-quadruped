@@ -26,6 +26,9 @@ from mpc_controller.rl_obs import Q_NOM12, joints_by_name, projected_gravity
 
 from fall_recovery.joint_recovery import Handover, RecoveryRunner, damp_cmd, is_walker_cmd, load_recovery
 
+# 핸드오버 감지용 /walk/joint_cmd 구독: 자기 명령(200 Hz)도 돌아오므로 깊이 1이면 같은 틱 보행 노드 명령이 밀린다
+WALK_CMD_SUB_QOS = QoSProfile(depth=10, reliability=ReliabilityPolicy.BEST_EFFORT)
+
 IDLE = "idle"
 FALLEN = "fallen"
 RECOVERING = "recovering"
@@ -249,7 +252,7 @@ class FallRecoveryNode(Node):
         self.last_cmd = None
         qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
         self.cmd_pub = self.create_publisher(Float64MultiArray, "/walk/joint_cmd", qos)
-        self.create_subscription(Float64MultiArray, "/walk/joint_cmd", self._walk_cmd_cb, qos)
+        self.create_subscription(Float64MultiArray, "/walk/joint_cmd", self._walk_cmd_cb, WALK_CMD_SUB_QOS)
         self.create_subscription(JointState, "/joint_states", self._joint_cb, 1)
         self.create_subscription(Imu, "/imu", self._imu_joint, 10)
         self.get_logger().info(f"기립 정책 {path} kp={self.cfg['kp']} kd={self.cfg['kd']}")
