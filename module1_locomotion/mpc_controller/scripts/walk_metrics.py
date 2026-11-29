@@ -7,6 +7,7 @@
   --replay-window S D : --replay 파일에서 S ≤ t < S+D 구간만 잘라 재영점(t -= S) 후 재생
   --slope DEG LEN   : x 구간(오르막/평지/내리막)별 속도·pitch·최대 기울기·횡 드리프트 (기준 3~5, --cmd와 같이)
   --course KIND [N] : stairs|pipes|plate 시험 코스 완주·횡 드리프트 (스펙 §5, --cmd와 같이, --slope와 배타). N = stairs_n·pipes_n
+  --push N S [T]    : 걷는 중 T초(기본 5, sim)에 +y N을 S초 → 전도 0·최대 기울기 < 10°·clear 2 s 뒤 속도 오차 < 10% (--cmd와 같이)
 판정 공통: hold 0, fail(첫 3틱 제외) 0, sat ≤ 50, mpc 평균 < 5 ms·p99 < 10 ms, 전도(tilt > 45°) 0, servo_stale 0.
 """
 import argparse
@@ -217,6 +218,22 @@ def replay_errors(rows: list, cmd_path: str, t_start: float, win: float = 1 / 3.
             "end_err": end_err, "path_len": length, "n_win": n}
 
 
+def push_track(rows: list, v: float, t_push: float, push_s: float, settle: float = 2.0, lead: float = 1.0) -> dict:
+    """걷는 중 밀기: 밀기 lead초 전 y 대비 최대 횡 이탈, 전체 최대 기울기, clear + settle초 뒤 전진 속도 오차.
+
+    밀기는 벽시계(push_t/rtf)로 걸리고 실제 RTF가 목표보다 낮으면 sim상 일찍 걸린다 — y 기준을 lead초 앞에서 잡는다."""
+    t0 = rows[0][7]
+    pre = [q for q in rows if q[7] - t0 < t_push - lead]
+    y0 = pre[-1][1] if pre else rows[0][1]
+    after = [q for q in rows if q[7] - t0 >= t_push + push_s + settle]
+    return {"tilt_all": max(q[3] for q in rows), "y_exc": max(abs(q[1] - y0) for q in rows if q[7] - t0 >= t_push - lead),
+            "err_v_after": velocity_track(after, v, 0.0, 0.0)["err_v"] if len(after) >= 2 else float("nan")}
+
+
+def push_ok(m: dict) -> bool:
+    return m["tilt_all"] < 10.0 and m["err_v_after"] < 0.10
+
+
 def slope_segments(rows: list, deg: float, L: float) -> dict:
     """기준 3·5: 경사로 구간별 속도·기울기·최대 기울기·횡 드리프트.
 
@@ -292,7 +309,13 @@ def main() -> int:
     ap.add_argument("--replay-window", nargs=2, type=float, metavar=("S", "D"))
     ap.add_argument("--slope", nargs=2, type=float, metavar=("DEG", "LEN"))
     ap.add_argument("--course", nargs="+", metavar=("KIND", "N"), help="stairs|pipes|plate, N = 런치 stairs_n·pipes_n(기본 3·5)")
+    ap.add_argument("--push", nargs="+", type=float, metavar=("N", "S"), help="+y N을 S초, T초(기본 5, sim)에 — --cmd와 같이")
     a = ap.parse_args()
+    if a.push and (not a.cmd or a.slope or a.course or len(a.push) not in (2, 3)):
+        ap.error("--push N S [T]는 --cmd와 같이, --slope·--course와는 따로")
+    push_t = a.push[2] if a.push and len(a.push) > 2 else 5.0
+    if a.push and push_t + a.push[1] + 2.0 >= (a.cmd[2] if len(a.cmd) > 2 else 15.0):
+        ap.error("--push T + S + 2 s(clear 뒤 속도 창)가 --cmd 측정 시간 안에 들어가야 함 — 넘으면 clear 전에 끝나 렌치가 남는다")
     if a.course:
         if not a.cmd or a.slope or len(a.course) > 2:
             ap.error("--course KIND [N]은 --cmd와 같이, --slope와는 따로")
@@ -319,6 +342,8 @@ def main() -> int:
             if v < 0 and -v * dur > 2.0:
                 print(f"경고: 후진 {-v * dur:.1f} m — corridor 스폰에서 서쪽 벽까지 약 2.2 m라 벽에 닿는다(후진은 8 s 권장)")
             threading.Thread(target=_publish, args=(v, w, (dur + 1.0) / a.rtf), daemon=True).start()
+            if a.push:  # 벽시계 지연·지속을 1/rtf로 — sim 기준 push_t에 a.push[1]초
+                threading.Thread(target=bm._push, args=(a.world, a.push[0], a.push[1] / a.rtf, push_t / a.rtf), daemon=True).start()
         elif a.replay:
             dur = (a.replay_window[1] if a.replay_window else float(list(csv.reader(open(replay_path)))[-1][0])) + 2.0
             threading.Thread(target=_replay, args=(replay_path, start_sim), daemon=True).start()
@@ -346,6 +371,10 @@ def main() -> int:
                 c = course_segments(rows, course_L)
                 out += f" course={c}"
                 ok &= c["completed"] and c["y_drift"] is not None and c["y_drift"] < 0.3  # tilt·시간·속도는 정보용
+            elif a.push:
+                p = push_track(rows, v, push_t, a.push[1])
+                out += " " + " ".join(f"{k}={val:.3f}" for k, val in p.items())
+                ok &= push_ok(p)
             else:
                 ok &= m["err_v"] < 0.10 and m["err_w"] < 0.10 and m["tilt_max"] < 3.0 and m["z_std"] < 0.01
         elif a.replay:
@@ -360,7 +389,7 @@ def main() -> int:
             ok &= e["n_win"] > 0 and e["rms_v"] < 0.05 and e["rms_w"] < 0.10 and e["end_err"] < 0.10 * e["path_len"]
         print(out)
         print("PASS" if ok else "FAIL")
-        if a.cmd and not a.slope and not a.course:
+        if a.cmd and not a.slope and not a.course and not a.push:
             gate = common and track_floor(v, w, m["v_meas"], m["w_meas"])
             print("GATE PASS" if gate else "GATE FAIL")
         return 0 if ok else 1

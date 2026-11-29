@@ -68,8 +68,8 @@ def log_stats(path: str) -> dict:
     return st
 
 
-def _push(world: str, newton: float, seconds: float) -> None:
-    time.sleep(2.0)
+def _push(world: str, newton: float, seconds: float, delay: float = 2.0) -> None:
+    time.sleep(delay)
     ent = 'entity: {name: "go2::base_link", type: LINK}'  # Task 1 Step 3에서 확인한 형태로
     # persistent 렌치는 발행마다 누적된다(2회 발행 → 2배 힘, 전도) — 반드시 1회. gz topic -p가 간헐적으로 미전달(rc 0)이면
     # xy_exc_cm≈0으로 드러나니 재실행

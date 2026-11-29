@@ -66,8 +66,12 @@ def make_legged_model(
     foot_r: float = 0.0,
     damping: float | None = None,
     contact: bool = False,
+    payload_kg: float = 0.0,
+    payload_xyz: tuple = (0.0, 0.0, 0.0),
 ) -> str:
     """VelocityControl 제거, 관절별 위치 컨트롤러 12개, 다리 마찰 복원, 관절 스프링 제거.
+
+    payload_kg > 0이면 base_link(링크 원점 기준 payload_xyz)에 점질량 짐을 합친다 — 제어기 모델에 없는 질량·CoM 변화 실측용.
 
     damping은 None이면 원본(1.0) 유지. 힘 제어(balance)는 0.0 — gz-sim 8.6/DART가 정지 상태에도 감쇠 토크를
     먹어(calf ≈1 N·m) τ=−Jᵀf가 30% 부족해지고 무릎이 한계까지 접힘(2026-09-22 스파이크).
@@ -129,7 +133,28 @@ def make_legged_model(
                 ET.SubElement(sensor, "update_rate").text = "500"
                 ET.SubElement(ET.SubElement(sensor, "contact"), "collision").text = "foot"
     _expect("다리 충돌 마찰", 8, n_mu)
+    if payload_kg > 0:
+        add_payload(model.find("link[@name='base_link']/inertial"), payload_kg, payload_xyz)
     return ET.tostring(root, encoding="unicode")
+
+
+def add_payload(inertial: ET.Element, kg: float, xyz) -> None:
+    """원점이 링크 원점인 inertial에 점질량 kg(위치 xyz)을 합친다: 질량 합, 원점 = 합성 CoM, 대각 관성은 평행축.
+
+    ponytail: 대각 항만 더한다(짐이 두 축 이상에 걸치면 생기는 곱관성 무시) — 한 축 오프셋 실측엔 정확, 필요하면 텐서로.
+    """
+    _expect("base_link inertial 원점(pose 없음)", None, inertial.find("pose"))
+    M = float(inertial.find("mass").text)
+    d = [float(v) for v in xyz]
+    c = [kg * v / (M + kg) for v in d]
+    for i, axis in enumerate("xyz"):
+        j, k = [n for n in range(3) if n != i]
+        el = inertial.find(f"inertia/i{axis}{axis}")
+        el.text = str(float(el.text) + M * (c[j] ** 2 + c[k] ** 2) + kg * ((d[j] - c[j]) ** 2 + (d[k] - c[k]) ** 2))
+    inertial.find("mass").text = str(M + kg)
+    pose = ET.Element("pose")
+    pose.text = f"{c[0]} {c[1]} {c[2]} 0 0 0"
+    inertial.insert(0, pose)
 
 
 def slope_boxes(x0: float, deg: float, L: float) -> list:
@@ -297,6 +322,8 @@ def write_legged_assets(
     pipes_d: float = 0.0,
     pipes_n: int = 5,
     plate_mu: float = 0.0,
+    payload_kg: float = 0.0,
+    payload_xyz: tuple = (0.0, 0.0, 0.0),
 ) -> tuple:
     """변환한 모델·월드·브리지 yaml을 임시 dir에 쓰고 (world_file, bridge_yaml, models_dir)를 돌려준다.
 
@@ -309,7 +336,8 @@ def write_legged_assets(
             return f.read()
 
     model_sdf = make_legged_model(
-        read("models", "go2", "model.sdf"), mu, p_gain, d_gain, force_ctrl=force_ctrl, foot_r=foot_r, damping=damping, contact=contact
+        read("models", "go2", "model.sdf"), mu, p_gain, d_gain, force_ctrl=force_ctrl, foot_r=foot_r, damping=damping, contact=contact,
+        payload_kg=payload_kg, payload_xyz=payload_xyz,
     )
     world_sdf = make_legged_world(read("worlds", f"{world}.sdf"), wrench=wrench, ramp_deg=ramp_deg, slope_deg=slope_deg, slope_len=slope_len, contact=contact,
         real_time_factor=real_time_factor, stairs_h=stairs_h, stairs_n=stairs_n, pipes_d=pipes_d, pipes_n=pipes_n, plate_mu=plate_mu,

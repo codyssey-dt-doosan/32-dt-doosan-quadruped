@@ -14,6 +14,13 @@ from launch_ros.actions import Node
 from mpc_controller.legged_model import write_legged_assets
 
 
+def parse_xyz(text: str) -> tuple:
+    xyz = tuple(float(v) for v in text.split(","))
+    if len(xyz) != 3:
+        raise ValueError(f"payload_xyz는 x,y,z 3개여야 함: {text!r}")
+    return xyz
+
+
 def _launch_setup(context, *args, **kwargs):
     cfg = lambda k: LaunchConfiguration(k).perform(context)  # noqa: E731
     controller = cfg("controller")
@@ -28,6 +35,7 @@ def _launch_setup(context, *args, **kwargs):
         real_time_factor=float(cfg("real_time_factor")),
         stairs_h=float(cfg("stairs_h")), stairs_n=int(cfg("stairs_n")), pipes_d=float(cfg("pipes_d")), pipes_n=int(cfg("pipes_n")),
         plate_mu=float(cfg("plate_mu")),
+        payload_kg=float(cfg("payload_kg")), payload_xyz=parse_xyz(cfg("payload_xyz")),
     )
     split_gui = gui and sys.platform == "darwin"
     gz_args = f"{world_file}" if gui and not split_gui else f"-s {world_file}"  # -r 없음: 일시정지 시작
@@ -111,6 +119,8 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("pipes_d", default_value="0.0", description="스폰 앞 2 m 바닥에 가로로 누운 파이프 지름 m(0이면 없음, 간격 0.6)"),
             DeclareLaunchArgument("pipes_n", default_value="5", description="파이프 수"),
             DeclareLaunchArgument("plate_mu", default_value="0.0", description="스폰 앞 2 m 길이 3 m 얇은 판(두께 0.01) 표면 마찰(0이면 없음)"),
+            DeclareLaunchArgument("payload_kg", default_value="0.0", description="Gazebo base_link에 얹는 짐 kg(walk_node 모델은 그대로 — 모르는 질량 실측용, 0이면 없음)"),
+            DeclareLaunchArgument("payload_xyz", default_value="0,0,0", description="짐 위치 x,y,z m(base_link 원점 기준)"),
             DeclareLaunchArgument("stride_hz", default_value="3.0"),
             DeclareLaunchArgument("lift", default_value="0.025"),
             DeclareLaunchArgument("k_raibert", default_value="0.03"),

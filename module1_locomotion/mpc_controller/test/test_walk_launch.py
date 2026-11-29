@@ -37,3 +37,9 @@ def test_course_args_default_off():
     args = {e.name: default_text(e) for e in ld.entities if isinstance(e, DeclareLaunchArgument)}
     want = {"stairs_h": "0.0", "stairs_n": "3", "pipes_d": "0.0", "pipes_n": "5", "plate_mu": "0.0"}
     assert {k: args.get(k) for k in want} == want
+
+
+def test_payload_args_default_off():
+    ld = load_launch(LAUNCH).generate_launch_description()
+    args = {e.name: default_text(e) for e in ld.entities if isinstance(e, DeclareLaunchArgument)}
+    assert args.get("payload_kg") == "0.0" and args.get("payload_xyz") == "0,0,0"

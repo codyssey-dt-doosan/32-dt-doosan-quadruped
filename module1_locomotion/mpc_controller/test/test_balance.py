@@ -105,6 +105,17 @@ def test_walk_metrics_velocity_track_and_log(tmp_path):
     assert st["ik_fail"] == 0 and st["ik_clamp"] == 5 and st["active"] == 1 and st["hold"] == 0
 
 
+def test_walk_metrics_push_track():
+    """걷는 중 밀기: 밀기 시점 y 대비 최대 횡 이탈·전체 최대 기울기·clear 후 settle초 뒤 속도 오차."""
+    from walk_metrics import push_ok, push_track
+
+    rows = [(0.3 * t, 0.05 if t >= 5.0 else 0.0, 0.3, 8.0 if 5.4 < t < 5.6 else 1.0, 0.0, 0.0, {}, t) for t in np.arange(0, 15, 0.1)]
+    m = push_track(rows, 0.3, t_push=5.0, push_s=0.5)
+    assert m["y_exc"] == pytest.approx(0.05, abs=1e-9) and m["tilt_all"] == 8.0
+    assert m["err_v_after"] == pytest.approx(0.0, abs=1e-6)
+    assert push_ok(m) and not push_ok({**m, "tilt_all": 12.0}) and not push_ok({**m, "err_v_after": 0.2})
+
+
 def test_swing_targets_reachable_on_slope():
     """스펙 §7: 15° 오르막·v 0.3·height 0.32에서 스윙 발 IK 목표가 관절 한계 안(실패 0). 보행 중 접촉 침투로 1.5 cm 가라앉아도(z −0.325) 도달."""
     from scipy.spatial.transform import Rotation

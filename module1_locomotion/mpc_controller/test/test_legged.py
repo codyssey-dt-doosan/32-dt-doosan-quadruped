@@ -423,3 +423,14 @@ def test_write_legged_assets_passes_course_args(kw, last):
         assert [m.get("name") for m in ET.parse(world_file).getroot().find("world").findall("model")][-1] == last
     finally:
         shutil.rmtree(os.path.dirname(world_file))
+
+
+def test_payload_adds_mass_and_shifts_base_inertial():
+    """모르는 짐: base_link 질량 += kg, 관성 원점 = 합성 CoM, 대각 관성은 평행축으로 더한다. 기본 0이면 그대로."""
+    base = ET.fromstring(make_legged_model(GO2)).find("model/link[@name='base_link']/inertial")
+    assert base.find("pose") is None and base.find("mass").text == "6.0"
+    inr = ET.fromstring(make_legged_model(GO2, payload_kg=2.0, payload_xyz=(0.1, 0.0, 0.0))).find("model/link[@name='base_link']/inertial")
+    assert float(inr.find("mass").text) == pytest.approx(8.0)
+    assert [float(v) for v in inr.find("pose").text.split()] == pytest.approx([0.025, 0, 0, 0, 0, 0])
+    assert float(inr.find("inertia/iyy").text) == pytest.approx(0.12 + 6 * 0.025**2 + 2 * 0.075**2)
+    assert float(inr.find("inertia/ixx").text) == pytest.approx(0.07)
