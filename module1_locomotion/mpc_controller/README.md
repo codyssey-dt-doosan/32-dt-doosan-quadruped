@@ -209,6 +209,46 @@ ros2 launch mpc_controller legged.launch.py slope_deg:=15     # 대조군: 개�
 
 **함정:** 맥이 잠들면 IMU가 끊겨 hold → 배치는 깨어 있을 때만. GUI 카메라는 `gz service -s /gui/move_to --reqtype gz.msgs.StringMsg --reptype gz.msgs.Boolean --req 'data: "go2"'` 반복만 로봇을 잡는다(follow는 벽).
 
+## 보행 모드 전환 — Trot·Crawl (`walk.launch.py gait_mode`, 옵트인)
+
+```bash
+ros2 launch mpc_controller walk.launch.py gait_mode:=crawl                          # 고정 crawl
+ros2 launch mpc_controller walk.launch.py gait_mode:=auto slope_deg:=15             # 경사 OR 저속이면 crawl
+ros2 launch mpc_controller walk.launch.py gait_mode:=auto gait_slope_dir:=down slope_deg:=20   # 내리막만 crawl, 오르막 trot
+MODE=walk WALK_ARGS="gait_mode:=auto gait_slope_dir:=down" bash unity/tools/start_gazebo_mirror.sh   # Unity 미러
+```
+
+- **crawl**: 3발 지지 lateral-sequence walk — 스윙 순서 RL → FL → RR → FR(위상 오프셋 FL 0.5·FR 0.0·RL 0.75·RR 0.25), duty 0.75. 주파수 `crawl_hz` 1.5는 스윙 시간을 trot(3 Hz·duty 0.5)과 같은 167 ms로 맞춘 값이다 — 3 Hz면 83 ms라 관절 PD가 못 따라간다. MPC 접촉 스케줄·Raibert 착지·스윙은 현재 모드의 위상·duty를 그대로 쓴다.
+- **전환 방식**: 정지 중 요청은 바로, 보행 중 요청은 현재 모드의 다음 착지 경계(trot 0·0.5, crawl 1/4)까지 보류한다. 경계에서는 방금 착지한 발이 다시 들리기까지 남은 지지가 가장 긴 새 모드 경계 위상으로 들어간다(`gait.enter_phase`: trot 0 → crawl 0.75, trot 0.5 → crawl 0.25). 보류 중인 전환은 `Gait.schedule`이 지평 안에서 미리 반영한다. crawl이 켜졌거나 보류 중이면 목표 선속도를 `crawl_v_max`로 자른다.
+- **auto 판정**(`gait.auto_flags`·`slope_signal`, 순수 함수): 경사 플래그 = 경사 신호 > 6.0°에서 켜고 < 3.5°에서 끈다. 경사 신호는 `any`면 max(저역통과 지형 법선 각, 몸체 기울기), `down`이면 진행 방향 내리막 각(법선 atan2(n_x, n_z)·몸체 pitch × 진행 부호)이라 오르막은 trot이다. 저속 플래그 = max(|v|, 0.4|w|) < 0.15에서 켜고 > 0.22에서 끈다 — 입력은 명령 신선도·기동 검사 뒤, 상한·0.3 s 램프 전의 원시 명령이고 명령 0이면 플래그를 유지한다(출발·정지 램프마다 저속을 스치지 않게). crawl = 경사 OR 저속.
+- 런치 인자: `gait_mode` trot · `gait_slope_dir` any · `duty` 0.5 · `crawl_hz` 1.5 · `crawl_duty` 0.75([0.75, 1)만) · `crawl_v_max` 0.20 · `gait_slope_enter_deg` 6.0 · `gait_slope_exit_deg` 3.5 · `gait_slow_enter` 0.15 · `gait_slow_exit` 0.22. status 줄 끝에 `gait=<모드> gait_sw=<전환 수>`, 전환마다 `gait trot→crawl …` info 1줄. 전도 재개(`_resume`)도 같은 설정으로 Gait를 다시 만든다.
+
+**실측**(2026-11-29, Docker `doosan-quadruped:local` Linux arm64·8 CPU, RTF 0.5, corridor, 조건마다 3회, 로컬 스크립트 `log/crawl/`). macOS 네이티브 표와 조건이 달라 같은 컨테이너의 trot 기준선과만 비교한다. 다른 Gazebo 컨테이너 실측과 시간이 겹친 10회는 단독 재실측으로 바꿨다(겹친 경사 회차 전도 3/4, 단독 0/9). 경사 명령 `--cmd 0.3 0 S --slope deg 3.0`(S: trot 40·auto 55·crawl 70·down 48 s — crawl 실속도가 상한의 84~87 %라 완주선까지 시간이 다르다).
+
+| 경사 | 모드 | 전도 | 오르막 v (20° 기준 ≥ 0.15) | 내리막 v_max (≤ 0.4) | 내리막 기울기 | slope 판정 통과 |
+|---|---|---|---|---|---|---|
+| 15° | trot | 0/3 | 0.301 | **0.411** (0.400~0.425) | 18.0° | 1/3 |
+| 15° | crawl | 0/3 | 0.171 | 0.278 | 15.6° | 3/3 |
+| 15° | auto (any, 전환 4) | 0/3 | 0.171 | 0.284 | 15.5° | 3/3 |
+| 15° | auto down (전환 2) | 0/3 | 0.299 | 0.284 | 15.6° | 3/3 |
+| 20° | trot | 0/3 | 0.301 | **0.489** (0.466~0.515) | 24.6° | 0/3 |
+| 20° | crawl | 0/3 | **0.123** | 0.348 | 23.4° | 0/3 |
+| 20° | auto (any) | 0/3 | **0.121** | 0.344 | 23.2° | 0/3 |
+| 20° | **auto down** | 0/3 | 0.302 | 0.366 (0.334~**0.426**) | 23.7° | **2/3** |
+| 20° | auto, `crawl_v_max` 0.25 / 0.30 | **3/3 / 3/3** | 0.146 / 0.118 | 0.417 / 0.650 | — | 0/3 / 0/3 |
+
+| 평지 | 모드 | 전도 | v | 최대 기울기 | z_std | 토크 포화 |
+|---|---|---|---|---|---|---|
+| `--cmd 0.12 0 15` | trot | 0/3 | 0.107 | 0.43° | 2 mm | 0 |
+| `--cmd 0.12 0 15` | crawl | 0/3 | 0.101 (84 %) | 0.73° | 1 mm | 3 |
+| `--cmd 0.30 0 15` | trot | 0/3 | 0.290 | 0.62° | 1 mm | 91 |
+| `--cmd 0.30 0 15` | crawl (0.20 상한) | 0/3 | 0.173 | 1.05° | 1 mm | 30 |
+| `--replay` 0.10 ↔ 0.30 8 s씩 ×2 | auto | 0/3 | rms_v 0.014 · 종점 0.30 m / 6.4 m | — | — | 3, 전환 정확히 4 |
+
+- 결론: crawl의 이득은 경사 내리막 과속 억제다(15° 0.41 → 0.28). 대신 crawl은 20° 오르막 0.12 m/s로 기준 3 하한(0.15)에 못 미쳐, 오르막 trot·내리막 crawl(`down`)이 20°에서 처음 오르막·내리막 기준을 같이 맞췄다(2/3). 평지 저속에선 crawl이 trot보다 안정적이지 않다. crawl 상한을 올리면 내리막 → 평지 전이에서 발 메모리 평면이 리셋되며 넘어진다.
+- 머지 회귀(로드맵 3·5 main 위로 rebase 뒤): 기본 trot 평지 (0.3,0) PASS·GATE PASS(v 0.291·포화 0), down 20° PASS(오르막 0.293·내리막 0.330·전환 2). Unity 미러(`unity_plant` 12° 경사로 왕복, RTF 0.25): 오르막 trot·내리막 crawl 전환 2회, 전도 0.
+- **함정**: Docker 실측 정리는 `joint_servo`까지 끈다(`_node --ros-args` 패턴에 안 걸려 회차마다 서보가 남으면 토크가 겹쳐 무효). 같은 Docker VM에서 다른 Gazebo 실측과 겹치면 경사 회차가 QP 지연으로 넘어진다 — 회차 시작·끝에 다른 컨테이너 CPU를 기록한다. Unity와 같은 맥에서 띄우면 walk 기동 중 기울기 hold로 넘어질 때가 있다(재기동하면 정상).
+
 ## RL 보행 (보너스 #8, `walk.launch.py controller:=rl`, 옵트인)
 
 Genesis에서 PPO로 학습한 평지 정책(`policies/flat_v3.npz`)을 `walk_node` 대신 `rl_node`가 돌린다. 기본 `controller:=mpc`는 불변이고, 자산 변환·브리지·`joint_servo`는 MPC 보행과 공유한다.
