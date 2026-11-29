@@ -43,3 +43,17 @@ def test_payload_args_default_off():
     ld = load_launch(LAUNCH).generate_launch_description()
     args = {e.name: default_text(e) for e in ld.entities if isinstance(e, DeclareLaunchArgument)}
     assert args.get("payload_kg") == "0.0" and args.get("payload_xyz") == "0,0,0"
+
+
+def test_fall_mode_default_set_pose():
+    ld = load_launch(LAUNCH).generate_launch_description()
+    args = {e.name: e for e in ld.entities if isinstance(e, DeclareLaunchArgument)}
+    assert default_text(args["fall_mode"]) == "set_pose" and default_text(args["fall_recovery"]) == "false"
+
+
+def test_fall_mode_rejects_unknown_value():
+    ctx = LaunchContext()
+    ctx.launch_configurations["controller"] = "mpc"
+    ctx.launch_configurations["fall_mode"] = "bogus"
+    with pytest.raises(ValueError, match="fall_mode"):
+        load_launch(LAUNCH)._launch_setup(ctx)
