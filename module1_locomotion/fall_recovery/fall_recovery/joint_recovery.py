@@ -7,11 +7,11 @@ from mpc_controller.joint_servo import pack_cmd
 from mpc_controller.rl_obs import Q_NOM12, action_to_q, build_obs
 
 KD_DAMP = 2.0
-GAIN_KEYS = ("kp", "kd")  # 기립 정책만 다르게 학습할 수 있는 계약 키(보행 sim2sim.json은 그대로)
+GAIN_KEYS = ("kp", "kd", "action_scale")  # 기립 정책만 다르게 학습할 수 있는 계약 키(보행 sim2sim.json은 그대로)
 
 
 def load_recovery(path, installed_cfg: dict):
-    """(정책, 정책에 박힌 sim2sim 사본). kp·kd 밖의 배포 계약이 설치 JSON과 다르면 ValueError."""
+    """(정책, 정책에 박힌 sim2sim 사본). kp·kd·action_scale 밖의 배포 계약이 설치 JSON과 다르면 ValueError."""
     policy, cfg = rl_policy.load(path)
     contract, _ = sim2sim.split_diff(cfg, installed_cfg)
     bad = [k for k in contract if k not in GAIN_KEYS]

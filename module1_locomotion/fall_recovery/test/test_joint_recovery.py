@@ -31,8 +31,16 @@ def test_load_recovery_allows_kp_kd_override(tmp_path):
     assert got["kp"] == 45.0 and got["kd"] == 1.0
 
 
+def test_load_recovery_allows_action_scale_override(tmp_path):  # 기립 정책은 0.5(탐색 폭·한계 부근 토크), 보행 JSON은 0.25 그대로
+    cfg = {**sim2sim.load(), "kp": 45.0, "kd": 1.5, "action_scale": 0.5}
+    p = tmp_path / "r.npz"
+    rl_policy.save(p, LAYERS, cfg)
+    _, got = load_recovery(p, sim2sim.load())
+    assert got["action_scale"] == 0.5
+
+
 def test_load_recovery_rejects_other_contract_change(tmp_path):
-    cfg = {**sim2sim.load(), "action_scale": 0.5}
+    cfg = {**sim2sim.load(), "clip_actions": 50.0}
     p = tmp_path / "r.npz"
     rl_policy.save(p, LAYERS, cfg)
     with pytest.raises(ValueError):
