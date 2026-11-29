@@ -43,8 +43,9 @@ class RecoveryEnv(Go2BoxEnv):
         self.pose_bank = None  # Go2BoxEnv.__init__ 끝의 reset()은 풀이 없으니 기본 리셋으로
         super().__init__(num_envs, env_cfg, obs_cfg, reward_cfg, command_cfg, show_viewer)
         self.rc = env_cfg["recovery"]
-        self.pose_bank = self.build_pose_bank(self.rc["bank_per_bucket"])
-        self.reset()
+        if self.rc["bank_per_bucket"] > 0:  # 0이면 풀 없이(export처럼 가중치만 쓸 때)
+            self.pose_bank = self.build_pose_bank(self.rc["bank_per_bucket"])
+            self.reset()
 
     # ---- 포즈 풀 ----
     def _settle(self, roll_deg):
