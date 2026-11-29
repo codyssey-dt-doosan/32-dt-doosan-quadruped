@@ -95,7 +95,11 @@ def test_policy_mismatch_lists_keys():           # Review Focus 4
 
 def test_committed_policy_meets_contract():      # 학습 전용 키를 바꿔도 커밋된 정책은 기동한다(계약 ①)
     for p in (Path(__file__).resolve().parents[1] / "policies").glob("*.npz"):
-        assert sim2sim.split_diff(rl_policy.load(p)[1], CFG)[0] == [], p.name
+        contract = sim2sim.split_diff(rl_policy.load(p)[1], CFG)[0]
+        if rl_policy.load_meta(p).get("task") == "recovery":  # 기립 정책(fall_recovery joint_recovery.GAIN_KEYS)만 게인·scale이 다를 수 있다
+            assert set(contract) <= {"kp", "kd", "action_scale"}, p.name
+        else:
+            assert contract == [], p.name
 
 
 def test_resolve_policy_missing(tmp_path):       # Review Focus 5
