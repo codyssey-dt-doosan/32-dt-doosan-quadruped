@@ -37,3 +37,17 @@ def test_course_args_default_off():
     args = {e.name: default_text(e) for e in ld.entities if isinstance(e, DeclareLaunchArgument)}
     want = {"stairs_h": "0.0", "stairs_n": "3", "pipes_d": "0.0", "pipes_n": "5", "plate_mu": "0.0"}
     assert {k: args.get(k) for k in want} == want
+
+
+def test_fall_mode_default_set_pose():
+    ld = load_launch(LAUNCH).generate_launch_description()
+    args = {e.name: e for e in ld.entities if isinstance(e, DeclareLaunchArgument)}
+    assert default_text(args["fall_mode"]) == "set_pose" and default_text(args["fall_recovery"]) == "false"
+
+
+def test_fall_mode_rejects_unknown_value():
+    ctx = LaunchContext()
+    ctx.launch_configurations["controller"] = "mpc"
+    ctx.launch_configurations["fall_mode"] = "bogus"
+    with pytest.raises(ValueError, match="fall_mode"):
+        load_launch(LAUNCH)._launch_setup(ctx)
