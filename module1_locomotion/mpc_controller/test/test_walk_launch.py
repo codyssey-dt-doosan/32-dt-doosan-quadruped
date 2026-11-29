@@ -57,3 +57,26 @@ def test_fall_mode_rejects_unknown_value():
     ctx.launch_configurations["fall_mode"] = "bogus"
     with pytest.raises(ValueError, match="fall_mode"):
         load_launch(LAUNCH)._launch_setup(ctx)
+
+
+def test_gait_args_default_trot():
+    ld = load_launch(LAUNCH).generate_launch_description()
+    args = {e.name: default_text(e) for e in ld.entities if isinstance(e, DeclareLaunchArgument)}
+    assert args["gait_mode"] == "trot" and args["crawl_hz"] == "1.5" and args["crawl_v_max"] == "0.20"
+
+
+def test_gait_mode_rejects_unknown_value():
+    ctx = LaunchContext()
+    ctx.launch_configurations.update(controller="mpc", fall_mode="set_pose", gait_mode="gallop")
+    with pytest.raises(ValueError):
+        load_launch(LAUNCH)._launch_setup(ctx)
+
+
+def test_gait_slope_dir_default_any_and_rejects_unknown():
+    ld = load_launch(LAUNCH).generate_launch_description()
+    args = {e.name: default_text(e) for e in ld.entities if isinstance(e, DeclareLaunchArgument)}
+    assert args["gait_slope_dir"] == "any"
+    ctx = LaunchContext()
+    ctx.launch_configurations.update(controller="mpc", fall_mode="set_pose", gait_mode="auto", gait_slope_dir="up")
+    with pytest.raises(ValueError):
+        load_launch(LAUNCH)._launch_setup(ctx)

@@ -24,7 +24,7 @@ from std_msgs.msg import Float64MultiArray, String
 from mpc_controller.balance_node import STANDUP_S, blend, gains, gz_unpause, q_startup, supervise
 from mpc_controller.body_estimate import FootMemory, StepHistory, com_target, estimate, slope_vz, terrain_frame, transport, yaw_aligned
 from mpc_controller.fall_link import SelfRelease, fall_resume, yields
-from mpc_controller.gait import Gait, raibert, swing_foot, swing_s
+from mpc_controller.gait import Gait, auto_flags, auto_mode, raibert, slope_signal, swing_foot, swing_s
 from mpc_controller.joint_servo import pack_cmd
 from mpc_controller.leg_kinematics import HIP, HIP_Y, Q_NOM, R_MAX, SIDE, contact_jacobian, foot_pos, ik_clamped, reach
 from mpc_controller.legged_model import JOINTS, LEGS, contact_ros_topic
@@ -139,6 +139,17 @@ class WalkNode(Node):
                 ("alpha", 1e-5),
                 ("stride_hz", 3.0),
                 ("duty", 0.5),
+                # 보행 모드(로드맵 4): trot(기본) | crawl(3발 지지, duty 0.75) | auto(경사 OR 저속이면 crawl, 히스테리시스)
+                ("gait_mode", "trot"),
+                ("crawl_hz", 1.5),  # 스윙 (1−0.75)/1.5 = 167 ms = trot 3 Hz 스윙 — 3 Hz면 83 ms라 관절 PD가 못 따라감
+                ("crawl_duty", 0.75),
+                ("crawl_v_max", 0.20),  # crawl 중 목표 선속도 상한(반보폭 step_max 0.08·경사 내리막 과속)
+                ("gait_slope_enter_deg", 6.0),  # 평지 보행 흔들림 2.4° 위
+                ("gait_slope_exit_deg", 3.5),
+                # any: 오르막·내리막 모두 crawl | down: 진행 방향 내리막만 crawl — 20° 실측에서 crawl 오르막 0.12 m/s < 기준 0.15, trot 내리막 과속
+                ("gait_slope_dir", "any"),
+                ("gait_slow_enter", 0.15),  # 원시 명령 max(|v|, 0.4|w|) m/s
+                ("gait_slow_exit", 0.22),
                 ("lift", 0.025),
                 ("k_raibert", 0.03),
                 ("step_max", 0.08),
@@ -165,7 +176,17 @@ class WalkNode(Node):
         )
         self.p = {d.name: d.value for d in p}
         self.mpc = SrbMpc(self.p["mass"], self.p["inertia"], self.p["horizon"], self.p["mpc_dt"], self.p["q_weights"], self.p["alpha"], self.p["mu"], self.p["f_min"], self.p["f_max"])
-        self.gait = Gait(self.p["stride_hz"], self.p["duty"])
+        if self.p["gait_mode"] not in ("trot", "crawl", "auto"):
+            raise ValueError(f"gait_mode는 trot|crawl|auto: {self.p['gait_mode']}")
+        if self.p["gait_slope_dir"] not in ("any", "down"):
+            raise ValueError(f"gait_slope_dir는 any|down: {self.p['gait_slope_dir']}")
+        if not 0.75 <= self.p["crawl_duty"] < 1.0:
+            raise ValueError(f"crawl_duty는 [0.75, 1) — 0.75 미만이면 2발 지지 구간이 생겨 3발 지지가 깨짐: {self.p['crawl_duty']}")
+        self.gait = Gait(self.p["stride_hz"], self.p["duty"], self.p["crawl_hz"], self.p["crawl_duty"], mode="crawl" if self.p["gait_mode"] == "crawl" else "trot")
+        self.slope_on = self.slow_on = False
+        self.tilt_f = 0.0  # auto 경사 판정용 기울기 저역통과(τ 0.3 s, n_f와 같음) — hold 감시는 원시 tilt_deg
+        self.pitch_f = 0.0  # gait_slope_dir:=down용 몸체 pitch 저역통과 ° (코 숙임 +)
+        self.v_sign = 1.0  # 진행 방향 부호 — 명령 0이면 마지막 값 유지
         self.memory = FootMemory()
         self.history = StepHistory()
         self.anchor_on = bool(self.p["step_anchor"]) and self.p["contact_source"] == "sensor"
@@ -330,6 +351,8 @@ class WalkNode(Node):
         o = msg.orientation
         R = yaw_aligned(Rotation.from_quat([o.x, o.y, o.z, o.w]).as_matrix())
         self.tilt_deg = math.degrees(math.acos(max(-1.0, min(1.0, R[2, 2]))))
+        self.tilt_f += (self.tilt_deg - self.tilt_f) * dt / 0.3
+        self.pitch_f += (math.degrees(math.asin(max(-1.0, min(1.0, -R[2, 0])))) - self.pitch_f) * dt / 0.3
         w_B = np.array([msg.angular_velocity.x, msg.angular_velocity.y, msg.angular_velocity.z])
         if self.mode == "hold":
             self._hold_tick(now, self._age(self.joint_stamp))
@@ -339,12 +362,30 @@ class WalkNode(Node):
         # 명령 램프(0.3 s) — 블렌딩 끝나기 전엔 0
         fresh = self.cmd_stamp is not None and now - self.cmd_stamp <= self.p["cmd_timeout"]
         want_v, want_w = self.cmd if fresh and blend(now - self.t0) >= 1.0 else (0.0, 0.0)
+        mode_before, sw_before = self.gait.mode, self.gait.switches  # 정지 중 request()의 즉시 전환도 로그에 남게 여기서 잡음
+        if self.p["gait_mode"] == "auto":  # 판정은 클램프·램프 전 명령 — 램프 중 v_cmd면 출발·정지마다 저속을 스침
+            if abs(want_v) > 1e-3:
+                self.v_sign = math.copysign(1.0, want_v)
+            slope = slope_signal(self.p["gait_slope_dir"], self.n_f, self.tilt_f, self.pitch_f, self.v_sign)
+            self.slope_on, self.slow_on = auto_flags(
+                self.slope_on, self.slow_on, slope, want_v, want_w,
+                self.p["gait_slope_enter_deg"], self.p["gait_slope_exit_deg"], self.p["gait_slow_enter"], self.p["gait_slow_exit"],
+            )
+            self.gait.request(auto_mode(self.slope_on, self.slow_on))
         want_v = max(-self.p["v_max"], min(self.p["v_max"], want_v))
+        if "crawl" in (self.gait.mode, self.gait.pending):
+            want_v = max(-self.p["crawl_v_max"], min(self.p["crawl_v_max"], want_v))
         want_w = max(-self.p["w_max"], min(self.p["w_max"], want_w))
         self.v_cmd += (want_v - self.v_cmd) * dt / 0.3
         self.w_cmd += (want_w - self.w_cmd) * dt / 0.3
         want_active = abs(want_v) + abs(want_w) > 1e-3 or abs(self.v_cmd) + abs(self.w_cmd) > 0.02
         self.gait.tick(dt, want_active)
+        if self.gait.switches != sw_before or self.gait.mode != mode_before:
+            self.get_logger().info(
+                f"gait {mode_before}→{self.gait.mode} sw={self.gait.switches} v_cmd={self.v_cmd:.2f} want_v={want_v:.2f} "
+                f"slope={self.slope_on} slow={self.slow_on} tilt_f={self.tilt_f:.1f} pitch_f={self.pitch_f:.1f}",
+                throttle_duration_sec=0.2,
+            )
         target = self.p["height_walk"] if self.gait.active else self.p["height"]
         self.h_ref += (target - self.h_ref) * dt / 0.3  # 0.3 s 램프 — 정지/보행 목표 높이가 달라 급변하면 점프
         contact = self.gait.contact()
@@ -556,6 +597,7 @@ class WalkNode(Node):
             f"land_err_mm={td_summary(self.land_err)} "  # td_summary는 ×1000 — m → mm
             f"jlat_ms={np.median(self.jlat_all or [0]) * 1000:.1f}/{np.percentile(self.jlat_all or [0], 99) * 1000:.1f}"
             f" servo_gap_ms={s[3]:.1f}/{s[4]:.1f}/{s[5]:.1f} servo_stale={int(s[1])} servo_reject={int(s[2])} servo_lat_ms={s[6]:.1f}"
+            f" gait={self.gait.mode} gait_sw={self.gait.switches}"
         )
         self.stats["v_est_max"] = 0.0
         self.jlat_all = []

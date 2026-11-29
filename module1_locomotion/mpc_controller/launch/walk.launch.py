@@ -29,6 +29,10 @@ def _launch_setup(context, *args, **kwargs):
     fall_mode = cfg("fall_mode")
     if fall_mode not in ("set_pose", "joint"):
         raise ValueError(f"fall_mode는 set_pose|joint: {fall_mode!r}")
+    if cfg("gait_mode") not in ("trot", "crawl", "auto"):
+        raise ValueError(f"gait_mode는 trot|crawl|auto: {cfg('gait_mode')!r}")
+    if cfg("gait_slope_dir") not in ("any", "down"):
+        raise ValueError(f"gait_slope_dir는 any|down: {cfg('gait_slope_dir')!r}")
     world, gui = cfg("world"), cfg("gui").lower() == "true"
     sim_share = get_package_share_directory("simulation")
     world_file, legged_yaml, legged_models = write_legged_assets(
@@ -66,6 +70,12 @@ def _launch_setup(context, *args, **kwargs):
         "swing_knee_min": float(cfg("swing_knee_min")),
         "step_anchor": cfg("step_anchor") == "true",
         "fall_mode": fall_mode,
+        "gait_mode": cfg("gait_mode"),
+        "gait_slope_dir": cfg("gait_slope_dir"),
+        **{k: float(cfg(k)) for k in (
+            "duty", "crawl_hz", "crawl_duty", "crawl_v_max",
+            "gait_slope_enter_deg", "gait_slope_exit_deg", "gait_slow_enter", "gait_slow_exit",
+        )},
     }
     def parse_q_weights(name):
         w = [float(v) for v in cfg(name).split(",")]
@@ -127,6 +137,16 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("payload_kg", default_value="0.0", description="Gazebo base_link에 얹는 짐 kg(walk_node 모델은 그대로 — 모르는 질량 실측용, 0이면 없음)"),
             DeclareLaunchArgument("payload_xyz", default_value="0,0,0", description="짐 위치 x,y,z m(base_link 원점 기준)"),
             DeclareLaunchArgument("stride_hz", default_value="3.0"),
+            DeclareLaunchArgument("gait_mode", default_value="trot", description="trot | crawl(3발 지지 duty 0.75) | auto(경사 OR 저속이면 crawl)"),
+            DeclareLaunchArgument("duty", default_value="0.5", description="trot duty"),
+            DeclareLaunchArgument("crawl_hz", default_value="1.5", description="crawl 주파수 — 스윙 167 ms(trot 3 Hz와 같음)"),
+            DeclareLaunchArgument("crawl_duty", default_value="0.75", description="crawl duty [0.75, 1)"),
+            DeclareLaunchArgument("crawl_v_max", default_value="0.20", description="crawl 중 목표 선속도 상한 m/s"),
+            DeclareLaunchArgument("gait_slope_enter_deg", default_value="6.0", description="auto: max(지형 법선 각, 기울기 저역통과) 진입 °"),
+            DeclareLaunchArgument("gait_slope_dir", default_value="any", description="auto 경사 판정: any(오르막·내리막 모두 crawl) | down(진행 방향 내리막만 crawl, 오르막은 trot)"),
+            DeclareLaunchArgument("gait_slope_exit_deg", default_value="3.5", description="auto: 경사 이탈 °"),
+            DeclareLaunchArgument("gait_slow_enter", default_value="0.15", description="auto: 원시 명령 max(|v|, 0.4|w|) 저속 진입 m/s"),
+            DeclareLaunchArgument("gait_slow_exit", default_value="0.22", description="auto: 저속 이탈 m/s"),
             DeclareLaunchArgument("lift", default_value="0.025"),
             DeclareLaunchArgument("k_raibert", default_value="0.03"),
             DeclareLaunchArgument("v_gain", default_value="1.12", description="전진 보정 손잡이 — MPC 추종이 89%로 일관(실측)"),

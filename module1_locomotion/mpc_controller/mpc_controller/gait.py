@@ -1,4 +1,4 @@
-"""trot 보행 스케줄·착지·스윙(C안 ④). 순수 함수 + 위상 상태 하나. 접촉은 스케줄로 판정(센서 없음).
+"""trot·crawl 보행 스케줄·착지·스윙(C안 ④). 순수 함수 + 위상 상태 하나. 접촉은 스케줄로 판정(센서 없음).
 
 ponytail: 조기 접지·헛디딤 감지 없음(Cheetah도 스케줄). 원심항 없음. 20° 경사 기준 못 맞추면 그때.
 """
@@ -11,10 +11,12 @@ from mpc_controller.legged_model import LEGS
 from mpc_controller.srb_mpc import rotz
 
 OFFSETS = np.array([DIAGONAL_PHASE[leg] for leg in LEGS])
+# crawl(lateral-sequence walk, duty 0.75): 스윙 순서 RL → FL → RR → FR, 전 구간 3발 지지. 1/4 경계마다 한 발 착지·다른 한 발 이륙
+CRAWL_OFFSETS = np.array([{"FL": 0.5, "FR": 0.0, "RL": 0.75, "RR": 0.25}[leg] for leg in LEGS])
 
 
-def contact_at(phase: float, duty: float) -> np.ndarray:
-    return ((phase + OFFSETS) % 1.0) < duty
+def contact_at(phase: float, duty: float, offsets=OFFSETS) -> np.ndarray:
+    return ((phase + offsets) % 1.0) < duty
 
 
 def swing_s(leg_phase: float, duty: float):
@@ -27,14 +29,99 @@ def crossed_half(prev: float, cur: float) -> bool:
     return int(prev * 2) != int(cur * 2) or cur < prev
 
 
+def crossed_boundary(prev: float, cur: float, k: int) -> bool:
+    """위상이 i/k 경계를 지났나(k=2 trot 쌍 착지, k=4 crawl 한 발 착지)."""
+    return int(prev * k) != int(cur * k) or cur < prev
+
+
+def _leg_phases(b: float, offsets) -> np.ndarray:
+    lp = (b + np.asarray(offsets)) % 1.0
+    return np.where(lp > 1.0 - 1e-9, 0.0, lp)
+
+
+def enter_phase(b_old: float, off_old, off_new, duty_new: float, k_new: int) -> float:
+    """모드 전환 시 새 모드 시작 위상: 경계 b_old에서 방금 착지한 발(다리 위상 0)이 새 모드에서 다시 들리기까지
+    남은 지지(사이클)의 최솟값이 가장 큰 경계 i/k_new. 동점은 작은 값."""
+    landed = _leg_phases(b_old, off_old) < 1e-6
+    best, best_score = 0.0, -1.0
+    for i in range(k_new):
+        b = i / k_new
+        lp = _leg_phases(b, off_new)
+        score = float(np.min(np.where(lp < duty_new, duty_new - lp, 0.0)[landed])) if landed.any() else 0.0
+        if score > best_score + 1e-9:
+            best, best_score = b, score
+    return best
+
+
+def auto_flags(slope_on: bool, slow_on: bool, slope_deg: float, v: float, w: float, slope_enter: float = 6.0, slope_exit: float = 3.5,
+               slow_enter: float = 0.15, slow_exit: float = 0.22, w_weight: float = 0.4) -> tuple:
+    """auto 전환 판정(히스테리시스 2개): 경사 플래그는 slope_deg > enter에서 켜고 < exit에서 끈다. 저속 플래그는 원시 명령
+    max(|v|, w_weight·|w|) < enter에서 켜고 > exit에서 끈다 — 명령 0(정지)이면 바꾸지 않는다(출발·정지마다 저속을 스치지 않게)."""
+    slope_on = slope_deg > slope_enter if not slope_on else slope_deg >= slope_exit
+    speed = max(abs(v), w_weight * abs(w))
+    if speed > 1e-3:
+        slow_on = speed < slow_enter if not slow_on else speed <= slow_exit
+    return slope_on, slow_on
+
+
+def slope_signal(direction: str, n, tilt_f: float, pitch_f: float, v_sign: float) -> float:
+    """auto 경사 판정 입력 °. any: max(지형 법선 각, 몸체 기울기) — 오르막·내리막 모두.
+    down: 진행 방향 내리막 각 = max(법선 atan2(n_x, n_z), 몸체 pitch_f(코 숙임 +)) × 진행 부호 — 오르막은 음수라 crawl로 안 간다
+    (20° 실측: trot은 오르막 0.30·내리막 과속, crawl은 내리막 0.35·오르막 0.12 < 0.15). n은 G 프레임(yaw 제거), 없으면 법선 0."""
+    if direction == "any":
+        n_deg = math.degrees(math.acos(max(-1.0, min(1.0, float(n[2]))))) if n is not None else 0.0
+        return max(n_deg, tilt_f)
+    n_desc = math.degrees(math.atan2(float(n[0]), float(n[2]))) if n is not None else 0.0
+    return max(n_desc * v_sign, pitch_f * v_sign) if n is not None else 0.0
+
+
+def auto_mode(slope_on: bool, slow_on: bool) -> str:
+    return "crawl" if slope_on or slow_on else "trot"
+
+
 class Gait:
-    def __init__(self, hz: float, duty: float) -> None:
-        self.hz, self.duty = float(hz), float(duty)
+    """위상 하나 + 모드(trot|crawl). 보행 중 모드 전환 요청은 현재 모드의 다음 착지 경계(발이 막 착지한 순간)까지 보류한다 —
+    경계 전에 바꾸면 스윙 중인 발에 지지력이 배정된다."""
+
+    def __init__(self, hz: float, duty: float, crawl_hz: float = 1.5, crawl_duty: float = 0.75, mode: str = "trot") -> None:
+        self.modes = {"trot": (float(hz), float(duty), OFFSETS, 2), "crawl": (float(crawl_hz), float(crawl_duty), CRAWL_OFFSETS, 4)}
+        if mode not in self.modes:
+            raise ValueError(f"gait 모드는 trot|crawl: {mode!r}")
+        self.mode, self.pending, self.switches = mode, None, 0
         self.phase, self.active = 0.0, False
+
+    @property
+    def hz(self) -> float:
+        return self.modes[self.mode][0]
+
+    @property
+    def duty(self) -> float:
+        return self.modes[self.mode][1]
+
+    @property
+    def offsets(self) -> np.ndarray:
+        return self.modes[self.mode][2]
 
     @property
     def t_stance(self) -> float:
         return self.duty / self.hz
+
+    def _switch(self, b: float) -> None:
+        _, duty, off, k = self.modes[self.pending]
+        self.phase = enter_phase(b, self.offsets, off, duty, k)
+        self.mode, self.pending = self.pending, None
+        self.switches += 1
+
+    def request(self, mode: str) -> None:
+        """모드 전환 요청 — 정지 중이면 즉시, 보행 중이면 다음 경계에서."""
+        if mode not in self.modes:
+            raise ValueError(f"gait 모드는 trot|crawl: {mode!r}")
+        if mode == self.mode:
+            self.pending = None
+            return
+        self.pending = mode
+        if not self.active:
+            self._switch(self.phase)
 
     def tick(self, dt: float, want_active: bool) -> None:
         if want_active:
@@ -43,20 +130,36 @@ class Gait:
             return
         prev = self.phase
         self.phase = (self.phase + self.hz * dt) % 1.0
-        if not want_active and crossed_half(prev, self.phase):
-            self.active = False
-            self.phase = (math.floor(self.phase * 2) / 2.0) % 1.0  # 방금 지난 경계로 스냅 → 4발 지지
+        k = self.modes[self.mode][3]
+        if crossed_boundary(prev, self.phase, k) and (self.pending or not want_active):
+            self.phase = (math.floor(self.phase * k) / k) % 1.0  # 방금 지난 경계로 스냅 → 4발 지지
+            if self.pending:
+                self._switch(self.phase)
+            if not want_active:
+                self.active = False
 
     def leg_phase(self, i: int) -> float:
-        return (self.phase + OFFSETS[i]) % 1.0
+        return (self.phase + self.offsets[i]) % 1.0
 
     def contact(self) -> np.ndarray:
-        return contact_at(self.phase, self.duty) if self.active else np.ones(4, bool)
+        return contact_at(self.phase, self.duty, self.offsets) if self.active else np.ones(4, bool)
 
     def schedule(self, N: int, dt: float) -> np.ndarray:
+        """지평 접촉 스케줄 — 보류 중인 전환은 다음 경계 이후 칸부터 새 모드로 예측(MPC 충격 완화)."""
         if not self.active:
             return np.ones((N, 4), bool)
-        return np.array([contact_at(self.phase + k * dt * self.hz, self.duty) for k in range(N)])
+        hz, duty, off = self.hz, self.duty, self.offsets
+        if self.pending is None:
+            return np.array([contact_at(self.phase + j * dt * hz, duty, off) for j in range(N)])
+        k = self.modes[self.mode][3]
+        b = (math.floor(self.phase * k) + 1) / k
+        t_b = (b - self.phase) / hz
+        hz2, duty2, off2, k2 = self.modes[self.pending]
+        b2 = enter_phase(b % 1.0, off, off2, duty2, k2)
+        return np.array([
+            contact_at(self.phase + j * dt * hz, duty, off) if j * dt < t_b else contact_at(b2 + (j * dt - t_b) * hz2, duty2, off2)
+            for j in range(N)
+        ])
 
     def t_remaining(self, i: int) -> float:
         s = swing_s(self.leg_phase(i), self.duty)
