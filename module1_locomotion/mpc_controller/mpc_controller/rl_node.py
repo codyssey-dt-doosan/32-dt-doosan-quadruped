@@ -6,7 +6,8 @@
 기동은 balance_node와 같은 램프(0~2 s 관절 PD → 2~3 s kp·kd를 정책 값으로 보간) 후 정책 주도.
 hold(기울기 45°·센서 끊김·비유한값)는 hold 뒤 /fall_recovery/status가 fallen·recovering을 거쳐 recovered가 되면 풀린다
 (walk.launch fall_recovery:=true) — hold가 이미 Q_NOM을 잡고 있으므로 블렌드(1 s)만 다시 밟는다. fall_recovery가 전도로
-보지 않은 hold(45~60°에서 버팀·센서 끊김)는 그대로 남는다.
+보지 않은 hold(45~60°에서 버팀·센서 끊김)는 그대로 남는다. fall_mode:=joint면 fallen·recovering·failed 동안 발행을 멈춰
+fall_recovery(관절 기립 정책)에 /walk/joint_cmd를 넘기고, 기울기 hold는 스스로 20° 안으로 0.5 s 돌아오면 푼다(fall_link).
 """
 import math
 import threading
@@ -24,7 +25,7 @@ from sensor_msgs.msg import Imu, JointState
 from std_msgs.msg import Float64MultiArray, String
 
 from mpc_controller import rl_policy, sim2sim
-from mpc_controller.fall_link import fall_resume  # noqa: F401 — test_rl_node가 rl_node에서 import
+from mpc_controller.fall_link import SelfRelease, fall_resume, yields
 from mpc_controller.balance_node import BLEND_S, KD_START, KP_START, STANDUP_S, blend, gz_unpause, q_startup, supervise
 from mpc_controller.joint_servo import pack_cmd
 from mpc_controller.legged_model import JOINTS
@@ -45,6 +46,13 @@ def rl_supervise(tilt_deg, imu_age_s, joint_age_s, finite, cfg) -> str:
     if not finite:
         return "hold"
     return supervise(0.0, tilt_deg, imu_age_s, joint_age_s, tilt_max_deg=cfg["tilt_max_deg"])
+
+
+def hold_cause(tilt_deg, imu_age_s, joint_age_s, finite, cfg):
+    """hold 원인: 센서 끊김·비유한값 "sensor", 기울기만 "tilt", 정상 None(rl_supervise와 같은 조건 집합)."""
+    if supervise(0.0, 0.0, imu_age_s, joint_age_s) == "hold" or not finite:
+        return "sensor"
+    return "tilt" if rl_supervise(tilt_deg, 0.0, 0.0, True, cfg) == "hold" else None
 
 
 def resolve_policy(path: str, share_dir: Path) -> Path:
@@ -71,7 +79,7 @@ def status_line(mode: str, inf_ms: tuple, fail: int, servo, tilt: float) -> str:
 class RlNode(Node):
     def __init__(self) -> None:
         super().__init__("rl")
-        p = self.declare_parameters("", [("world", "corridor"), ("policy", "flat_v3.npz"), ("start_delay", 3.0)])
+        p = self.declare_parameters("", [("world", "corridor"), ("policy", "flat_v3.npz"), ("start_delay", 3.0), ("fall_mode", "set_pose")])
         self.p = {d.name: d.value for d in p}
         self.cfg = sim2sim.load()
         try:
@@ -104,6 +112,10 @@ class RlNode(Node):
         self.k = 0  # 정책 구간 IMU 틱
         self.mode = "run"
         self.fall_seen = False  # hold 뒤 fall_recovery가 fallen·recovering을 냈는가
+        self.fall_mode = self.p["fall_mode"]  # joint: 전도 중 /walk/joint_cmd를 fall_recovery에 양보, 기울기 hold 자체 해제
+        self.yielding = False
+        self.hold_cause = None
+        self.release = SelfRelease()
         self.tilt = 0.0
         self.fail = 0
         self.inf_ms = deque(maxlen=200)
@@ -135,14 +147,28 @@ class RlNode(Node):
             self.servo = s
 
     def _fall_cb(self, msg: String) -> None:
+        if yields(self.fall_mode, msg.data):
+            self.mode, self.yielding = "hold", True
         if self.mode != "hold" or self.t0 is None:
             return
         resume, self.fall_seen = fall_resume(msg.data, self.fall_seen)
         if resume:
-            self.mode, self.fall_seen = "run", False
-            self.t0 = self._now() - STANDUP_S  # 블렌드(hold 게인 → 정책 게인)부터
-            self.k, self.last_action = 0, np.zeros(len(JOINTS))
-            self.get_logger().info(f"resume: fall_recovery recovered, tilt={self.tilt:.1f}")
+            self._resume("fall_recovery recovered")
+
+    def _resume(self, reason: str) -> None:
+        self.mode, self.fall_seen, self.yielding = "run", False, False
+        self.t0 = self._now() - STANDUP_S  # 블렌드(hold 게인 → 정책 게인)부터
+        self.k, self.last_action = 0, np.zeros(len(JOINTS))
+        self.release.reset()
+        self.get_logger().info(f"resume: {reason}, tilt={self.tilt:.1f}")
+
+    def _hold_tick(self, now, imu_age, joint_age) -> None:
+        """fall_mode:=joint, 기울기 hold인데 fall_recovery가 전도로 보지 않았으면(0.3 s debounce 미만) 스스로 돌아왔을 때 재개."""
+        if self.fall_mode != "joint" or self.fall_seen or self.hold_cause != "tilt":
+            return
+        fresh = hold_cause(0.0, imu_age, joint_age, True, self.cfg) is None
+        if self.release.update(now, self.tilt, fresh):
+            self._resume("self (tilt hold 해제)")
 
     def _joint_cb(self, msg: JointState) -> None:
         r = joints_by_name(msg.name, msg.position, msg.velocity)
@@ -171,11 +197,17 @@ class RlNode(Node):
             joint_age = now - self.joint_stamp
             if rl_supervise(self.tilt, imu_age, joint_age, finite, self.cfg) == "hold":
                 self.mode = "hold"
+                self.hold_cause = hold_cause(self.tilt, imu_age, joint_age, finite, self.cfg)
+                self.release.reset()
                 self.get_logger().warning(
                     f"hold: tilt={self.tilt:.1f} imu_age={imu_age:.2f} joint_age={joint_age:.2f} finite={int(finite)}"
                 )
+        elif self.mode == "hold":
+            self._hold_tick(now, imu_age, now - self.joint_stamp)
         if self.mode == "hold":
             self.q_des, self.kp, self.kd = Q_NOM12, KP_START, KD_START
+        if self.yielding:
+            return  # fall_mode:=joint 전도 중: /walk/joint_cmd는 fall_recovery 차례
         self.cmd_pub.publish(Float64MultiArray(data=pack_cmd(now, self.q_des, self.kp, self.kd, 0.0)))
 
     def _control(self, now, w_B, grav) -> bool:
