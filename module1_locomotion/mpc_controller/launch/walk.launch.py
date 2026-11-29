@@ -83,9 +83,15 @@ def _launch_setup(context, *args, **kwargs):
             package="mpc_controller", executable="rl_node", name="rl", output="screen",
             parameters=[{"use_sim_time": True, "world": world, "policy": cfg("policy")}],
         )
+    fall = []
+    if cfg("fall_recovery") == "true":  # 전도 → set_pose 기립 → rl_node hold 해제(walk_node는 hold 유지)
+        fall = [IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(os.path.join(get_package_share_directory("fall_recovery"), "launch", "fall_recovery.launch.py")),
+            launch_arguments={"world": world}.items(),
+        )]
     servo = Node(package="mpc_controller", executable="joint_servo", name="joint_servo", output="screen", parameters=[{"use_sim_time": True}])
     resource_path = os.pathsep.join([legged_models, os.path.join(sim_share, "models")])
-    return [SetEnvironmentVariable("GZ_SIM_RESOURCE_PATH", resource_path), gz_sim, *gz_gui, *bridges, walk, servo]
+    return [SetEnvironmentVariable("GZ_SIM_RESOURCE_PATH", resource_path), gz_sim, *gz_gui, *bridges, walk, servo, *fall]
 
 
 def generate_launch_description() -> LaunchDescription:
@@ -95,6 +101,7 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("gui", default_value="true"),
             DeclareLaunchArgument("controller", default_value="mpc", description="mpc(walk_node) | rl(rl_node, 옵트인)"),
             DeclareLaunchArgument("policy", default_value="flat_v3.npz", description="controller:=rl 정책: share/policies 안 파일 이름 또는 .npz 경로"),
+            DeclareLaunchArgument("fall_recovery", default_value="false", description="true면 fall_recovery 노드(전도 감지 → set_pose 기립, rl_node는 recovered에서 재개). 기본 false — 실측 전도 판정 유지"),
             DeclareLaunchArgument("mu", default_value="0.8", description="다리·발 충돌 마찰"),
             DeclareLaunchArgument("slope_deg", default_value="0.0", description="스폰 앞 2 m 오르막·평지·내리막 경사(0이면 없음)"),
             DeclareLaunchArgument("slope_len", default_value="3.0", description="오르막·내리막 길이 m"),

@@ -2,16 +2,18 @@
 import copy
 import math
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from std_msgs.msg import String
 
 from mpc_controller import rl_policy, sim2sim
-from mpc_controller.balance_node import blend
+from mpc_controller.balance_node import KD_START, KP_START, STANDUP_S, blend
 from mpc_controller.joint_servo import pack_cmd, unpack_cmd
 from mpc_controller.leg_kinematics import LIMITS
 from mpc_controller.legged_model import JOINTS
-from mpc_controller.rl_node import resolve_policy, rl_supervise, startup_gains, status_line
+from mpc_controller.rl_node import RlNode, fall_resume, resolve_policy, rl_supervise, startup_gains, status_line
 from mpc_controller.rl_obs import action_to_q, build_obs, cmd_or_zero, joints_by_name, projected_gravity
 
 CFG = sim2sim.load(Path(__file__).resolve().parents[1] / "config/sim2sim.json")
@@ -57,6 +59,30 @@ def test_startup_gains_phases():
 def test_nonfinite_holds():                      # Review Focus 3
     assert rl_supervise(1.0, 0.0, 0.0, False, CFG) == "hold"
     assert rl_supervise(1.0, 0.0, 0.0, True, CFG) == "run" and rl_supervise(46.0, 0.0, 0.0, True, CFG) == "hold"
+
+
+def test_fall_resume_needs_fall_then_recovered():
+    seen = False
+    for s in ["idle", "recovered"]:              # hold 뒤 전도 없이 온 recovered(센서 끊김 hold·지난 전도의 잔상)는 무시
+        resume, seen = fall_resume(s, seen); assert not resume
+    for s in ["fallen", "fallen", "recovering"]:
+        resume, seen = fall_resume(s, seen); assert not resume and seen
+    assert fall_resume("recovered", seen) == (True, True)
+    assert fall_resume("failed", True) == (False, True) and fall_resume("", True) == (False, True)
+
+
+def test_fall_cb_resumes_at_blend():             # Node 없이 _fall_cb만: 가짜 self(rclpy.init 안 함)
+    log = SimpleNamespace(info=lambda *_: None)
+    n = SimpleNamespace(mode="hold", t0=1.0, fall_seen=False, k=7, last_action=np.ones(12), tilt=3.0,
+                        _now=lambda: 50.0, get_logger=lambda: log)
+    for s in ["recovered", "fallen", "recovering"]:
+        RlNode._fall_cb(n, String(data=s)); assert n.mode == "hold"
+    RlNode._fall_cb(n, String(data="recovered"))
+    assert n.mode == "run" and not n.fall_seen and n.k == 0 and not n.last_action.any()
+    q, kp, kd = startup_gains(50.0 - n.t0, CFG)  # 기립 생략, 블렌드 λ=0(hold 게인)부터
+    assert np.allclose(q, CFG["q_nom"]) and (kp, kd) == (KP_START, KD_START)
+    n.mode = "hold"; RlNode._fall_cb(n, String(data="recovered")); assert n.mode == "hold"  # 같은 전도의 잔상은 무시
+    n.mode, n.t0 = "run", 0.0; RlNode._fall_cb(n, String(data="fallen")); assert not n.fall_seen  # run 중엔 무시
 
 
 def test_policy_mismatch_lists_keys():           # Review Focus 4

@@ -4,6 +4,9 @@
 정책 파일에 박힌 사본과 배포 계약 키(sim2sim.CONTRACT)가 다르면 기동을 거부한다(명령을 안 보내므로 서보 토크 0).
 학습 전용 키(armature·sim_dt·dr 등)만 다르면 경고하고 돈다.
 기동은 balance_node와 같은 램프(0~2 s 관절 PD → 2~3 s kp·kd를 정책 값으로 보간) 후 정책 주도.
+hold(기울기 45°·센서 끊김·비유한값)는 hold 뒤 /fall_recovery/status가 fallen·recovering을 거쳐 recovered가 되면 풀린다
+(walk.launch fall_recovery:=true) — hold가 이미 Q_NOM을 잡고 있으므로 블렌드(1 s)만 다시 밟는다. fall_recovery가 전도로
+보지 않은 hold(45~60°에서 버팀·센서 끊김)는 그대로 남는다.
 """
 import math
 import threading
@@ -18,7 +21,7 @@ from geometry_msgs.msg import Twist
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import Imu, JointState
-from std_msgs.msg import Float64MultiArray
+from std_msgs.msg import Float64MultiArray, String
 
 from mpc_controller import rl_policy, sim2sim
 from mpc_controller.balance_node import BLEND_S, KD_START, KP_START, STANDUP_S, blend, gz_unpause, q_startup, supervise
@@ -41,6 +44,14 @@ def rl_supervise(tilt_deg, imu_age_s, joint_age_s, finite, cfg) -> str:
     if not finite:
         return "hold"
     return supervise(0.0, tilt_deg, imu_age_s, joint_age_s, tilt_max_deg=cfg["tilt_max_deg"])
+
+
+def fall_resume(status: str, fall_seen: bool) -> tuple:
+    """hold 중 fall_recovery 상태 → (지금 재개, fall_seen). hold 뒤 fallen·recovering을 본 다음의 recovered만 재개.
+    센서 끊김 hold는 fall_recovery가 안 움직이므로 계속 hold."""
+    if status in ("fallen", "recovering"):
+        return False, True
+    return status == "recovered" and fall_seen, fall_seen
 
 
 def resolve_policy(path: str, share_dir: Path) -> Path:
@@ -99,6 +110,7 @@ class RlNode(Node):
         self.q_des, self.kp, self.kd = Q_NOM12, KP_START, KD_START
         self.k = 0  # 정책 구간 IMU 틱
         self.mode = "run"
+        self.fall_seen = False  # hold 뒤 fall_recovery가 fallen·recovering을 냈는가
         self.tilt = 0.0
         self.fail = 0
         self.inf_ms = deque(maxlen=200)
@@ -107,6 +119,7 @@ class RlNode(Node):
         self.create_subscription(Imu, "/imu", self._imu_cb, 10)
         self.create_subscription(Twist, "/cmd_vel", self._cmd_cb, 10)
         self.create_subscription(Float64MultiArray, "/joint_servo/status", self._servo_cb, 10)
+        self.create_subscription(String, "/fall_recovery/status", self._fall_cb, 10)
         self.create_timer(1.0, self._status)
         threading.Timer(self.p["start_delay"], self._unpause).start()
         self.get_logger().info(f"walk started (rl) policy={path} meta={rl_policy.load_meta(path)}")
@@ -127,6 +140,16 @@ class RlNode(Node):
         s = list(msg.data)
         if len(s) == 7 and all(math.isfinite(x) for x in s):
             self.servo = s
+
+    def _fall_cb(self, msg: String) -> None:
+        if self.mode != "hold" or self.t0 is None:
+            return
+        resume, self.fall_seen = fall_resume(msg.data, self.fall_seen)
+        if resume:
+            self.mode, self.fall_seen = "run", False
+            self.t0 = self._now() - STANDUP_S  # 블렌드(hold 게인 → 정책 게인)부터
+            self.k, self.last_action = 0, np.zeros(len(JOINTS))
+            self.get_logger().info(f"resume: fall_recovery recovered, tilt={self.tilt:.1f}")
 
     def _joint_cb(self, msg: JointState) -> None:
         r = joints_by_name(msg.name, msg.position, msg.velocity)
