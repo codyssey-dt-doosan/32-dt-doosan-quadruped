@@ -15,8 +15,29 @@
 
 ### 2.1 모듈 1 — 보행 (`module1_locomotion`, 도훈)
 
-- **Elevation map**: LiDAR/깊이 포인트로 지형 그리드를 갱신하고 발 착지 후보를 만든다.
-- **MPC**: 샘플링 기반 운동학 MPC. 헤딩 스캔(elevation map 전방 1.5 m 통로를 goal 방향 ±60° 후보로 검사)이 준 자유 헤딩 방향 1.5 m 지점을 참조 goal로 삼고, 유니사이클 모델로 지평 2 s(10×0.2 s)를 예측한다. (v, w) 입력을 앞·뒤 2구간으로 나눠 729개 시퀀스를 롤아웃하고, elevation map 점유 셀을 발자국 반경 0.35 m로 팽창해 닿는 시퀀스를 버린 뒤 지평 평균 goal 거리 + 0.5·|종단 heading 오차| + 0.1·Σ|w|dt 가 최소인 시퀀스의 첫 명령을 10 Hz로 실행한다(receding horizon). 전부 막히면 goal 쪽 제자리 선회. 헤딩 스캔 단독은 `planner:=heading_scan`으로 남겨 비교했다. 관절 동역학·접지력 MPC는 트윈에 관절 구동이 없어 범위 밖.
+요구사항 대응표·편차(지평 5 s, 지도 기반 발 디딤, 관절 기립, Crawl)·센서 노이즈 처리는 [module1_locomotion/README.md](module1_locomotion/README.md)에 있다.
+
+```mermaid
+flowchart LR
+  L["LiDAR /points 10 Hz"] --> E[elevation_map<br/>40×40 격자 · 무효점·자기 반사 제거]
+  I["/imu"] --> E
+  E -->|"/elevation_map 높이 또는 막힘"| P[mpc_controller<br/>헤딩 스캔 + 운동학 MPC 2 s]
+  G["/patrol/goal 등 goal 우선순위"] --> P
+  I --> S[speed_schedule<br/>경사·회전·근접 감속]
+  S --> P
+  P -->|"/cmd_vel"| W[walk_node<br/>SRB MPC 0.3 s · Raibert 착지]
+  W -->|"/walk/joint_cmd 200 Hz"| J[joint_servo 1 kHz<br/>τ = PD + τ_ff]
+  J --> R[Gazebo go2]
+  I --> F[fall_recovery<br/>기울기 60°·0.3 s]
+  F -->|fallen 동안 정지| P
+  F -->|set_pose 리셋| R
+```
+
+기본 통합 스택(`locomotion:=velocity`)은 `walk_node`·`joint_servo` 대신 `/cmd_vel`을 몸체 속도로 바로 넣고, `locomotion:=legged`는 개루프 trot(`gait_node`)을 쓴다. SRB MPC 보행은 `walk.launch.py`(옵트인)다.
+
+- **Elevation map**: LiDAR 포인트를 로봇 중심 격자로 빈닝해 셀 최대 높이를 낸다. 옵트인 `traversability`는 `/imu`로 중력 보정한 뒤 턱·낙차·가파른 경사를 막힘으로 표시하고, 플래너가 그 셀을 지나는 경로를 버린다. 발 착지점은 지도가 아니라 Raibert 휴리스틱과 착지 기억 지형 평면으로 정한다.
+- **MPC**: 샘플링 기반 운동학 MPC. 헤딩 스캔(elevation map 전방 1.5 m 통로를 goal 방향 ±60° 후보로 검사)이 준 자유 헤딩 방향 1.5 m 지점을 참조 goal로 삼고, 유니사이클 모델로 지평 2 s(10×0.2 s)를 예측한다. (v, w) 입력을 앞·뒤 2구간으로 나눠 729개 시퀀스를 롤아웃하고, elevation map 점유 셀을 발자국 반경 0.35 m로 팽창해 닿는 시퀀스를 버린 뒤 지평 평균 goal 거리 + 0.5·|종단 heading 오차| + 0.1·Σ|w|dt 가 최소인 시퀀스의 첫 명령을 10 Hz로 실행한다(receding horizon). 전부 막히면 goal 쪽 제자리 선회. 헤딩 스캔 단독은 `planner:=heading_scan`으로 남겨 비교했다.
+- **SRB MPC 보행(옵트인 `walk.launch.py`)**: Cheetah-3식 볼록 MPC가 13상태 단일 강체 모델로 지평 0.3 s(10×0.03 s, trot 한 주기)의 네 발 힘을 osqp로 50 Hz마다 푼다. 지지 발은 τ = −Jᵀf, 스윙 발은 IK + PD로 내고, 토크는 별도 프로세스 `joint_servo`가 1 kHz로 낸다. 모델에 `com_offset`·경사 `com_shift`를 넣었고, 기립 밀기 20 N·경사 15° 위 `pitch_offset` ±5°를 통과했다(mpc_controller README).
 - **Fall recovery**: IMU roll/pitch가 60°를 0.3 s 넘으면 `fallen`, 1.5 s 후 Gazebo `set_pose`로 제자리 기립(x·y·yaw 유지) → 자세 20° 이내 0.5 s 유지 시 `recovered`. 최대 3회 재시도. 회복 중엔 mpc_controller가 `/cmd_vel` 0.
 
 - **RL 보행(보너스 #8, 옵트인 `controller:=rl`)**: Genesis에서 PPO(rsl-rl)로 학습한 평지 정책을 Gazebo에서 numpy로 돌린다. actor는 IMU·관절·명령·직전 행동의 blind 45차원 관측만 보고, critic은 참값 선속도·마찰·추가 질량을 더 보며, 마찰·질량·Kp/Kd·지연을 무작위화한다. Sim2Sim 값(관절 순서·게인·주기·관측·DR)은 `sim2sim.json` 한 파일에서 학습·추론이 함께 읽고 양쪽 테스트로 검증한다. Genesis가 관절 armature 0.1을 기본으로 더해 Gazebo에서 25 Hz 진동·전도하던 것을 `armature: 0`으로 고정해 해소했다.
