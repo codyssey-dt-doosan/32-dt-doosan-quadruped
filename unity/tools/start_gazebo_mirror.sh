@@ -37,7 +37,9 @@ source "$REPO_ROOT/install/setup.bash"
 
 if [ "$MODE" = "walk" ]; then
   echo "=== Starting Gazebo Headless + 12-DoF SRB Torque MPC (walk.launch.py world:=$WORLD slope_deg:=$SLOPE_DEG rtf:=$RTF) ==="
-  ros2 launch mpc_controller walk.launch.py gui:=false "world:=$WORLD" "slope_deg:=$SLOPE_DEG" "real_time_factor:=$RTF" &
+  # WALK_ARGS(옵트인): walk.launch 인자 추가, 예) WALK_ARGS="gait_mode:=auto gait_slope_dir:=down"
+  # shellcheck disable=SC2086
+  ros2 launch mpc_controller walk.launch.py gui:=false "world:=$WORLD" "slope_deg:=$SLOPE_DEG" "real_time_factor:=$RTF" ${WALK_ARGS:-} &
 else
   echo "=== Starting Gazebo Headless + Full System 12-DoF Legged + MPC (full_system.launch.py locomotion:=legged world:=$WORLD) ==="
   ros2 launch simulation full_system.launch.py gui:=false locomotion:=legged inspection:=false gas_safety:=false "world:=$WORLD" "traversability:=$TRAV" &
