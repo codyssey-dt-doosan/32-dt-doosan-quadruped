@@ -107,7 +107,7 @@ def main(argv=None):
         raise SystemExit(f"run 시작 때와 다르다(sim2sim.json·학습 코드): {', '.join(keys)} — "
                          f"provenance.json의 git 커밋으로 맞추거나 새 -e로 시작")
 
-    train_cfg = cfgs.get_train_cfg(a.exp_name, a.max_iterations)
+    train_cfg = cfgs.get_train_cfg(a.exp_name, a.max_iterations, a.task)
     train_cfg["save_interval"] = a.save_interval
     runner = make_runner(a.num_envs, a.cpu, dr=True, log_dir=str(run_dir), train_cfg=train_cfg, task=a.task,
                          terrain=cfgs.get_terrain_cfg() if a.terrain else None)  # env_cfg["terrain"]
