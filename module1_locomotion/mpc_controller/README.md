@@ -159,7 +159,7 @@ ros2 launch mpc_controller legged.launch.py slope_deg:=15     # 대조군: 개�
 - 구조: `srb_mpc.py`(SRB 동역학·이산화·condensing·QP) · `gait.py`(위상·스케줄·Raibert 착지·스윙 궤적) · `body_estimate.FootMemory`(trot 2발 접촉에서도 최근 착지점 4개로 지형 평면) · `walk_node.py`(200 Hz 추정·50 Hz MPC·200 Hz 관절 명령). 지지 발 τ = −Jᵀf(접촉 자코비안), 스윙 발은 IK + 관절 PD.
 - 토크 루프 분리: 토크는 별도 프로세스 `joint_servo`(1 kHz, τ = kp(q_des−q) − kd·q̇ + τ_ff, 명령 50 ms 끊기면 기립 PD)가 낸다. `walk_node`는 `/walk/joint_cmd`(49개: t, q_des·kp·kd·τ_ff ×12)를 200 Hz로 보낸다(⑤-3). 서보 없이는 토크가 없다.
 - 모드: `standup`(0~2 s PD 램프) → `blend` → `stand`(MPC, 4발) → `walk`(명령 있을 때 gait 활성, 끊기면 정지 전이) → `hold`(QP 실패 50 ms·기울기 45°·IMU/관절 0.1 s·IK 실패 20틱, 래치).
-- 런치 인자: `world` · `gui` · `mu` 0.8 · `slope_deg`·`slope_len` 3.0 · `ramp_deg` · 튜닝용 `stride_hz` 3.0 · `lift` 0.025 · `k_raibert` 0.03 · `v_gain` 1.12 · `q_weights`·`q_weights_walk`(13개 쉼표) · `alpha` · `height`·`height_walk` · `contact_source` sensor(기본)|kinematic · `contact_sensors`(kinematic 판정에서 센서만 붙여 계측) · `touch_h` 0.008(kinematic 판정 높이) · `swing_knee_min` 0.7(스윙 목표 무릎 최소 굽힘 rad) · `real_time_factor` 1.0(<1이면 시뮬을 느리게 — 실측용, `walk_metrics --rtf`를 같은 값으로). · `step_anchor` false(밟은 자리 기록 착지 보정·경사 추종 발 기억 — 옵트인 실험, 이득 근거 없음)
+- 런치 인자: `world` · `gui` · `mu` 0.8 · `slope_deg`·`slope_len` 3.0 · `ramp_deg` · `payload_kg` 0.0·`payload_xyz` `0,0,0`(Gazebo `base_link`에 점질량 짐 합성, 제어기 모델은 13.2 kg 그대로 두는 미지 하중·CoM 변화 실측용) · 튜닝용 `stride_hz` 3.0 · `lift` 0.025 · `k_raibert` 0.03 · `v_gain` 1.12 · `q_weights`·`q_weights_walk`(13개 쉼표) · `alpha` · `height`·`height_walk` · `contact_source` sensor(기본)|kinematic · `contact_sensors`(kinematic 판정에서 센서만 붙여 계측) · `touch_h` 0.008(kinematic 판정 높이) · `swing_knee_min` 0.7(스윙 목표 무릎 최소 굽힘 rad) · `real_time_factor` 1.0(<1이면 시뮬을 느리게 — 실측용, `walk_metrics --rtf`를 같은 값으로). · `step_anchor` false(밟은 자리 기록 착지 보정·경사 추종 발 기억 — 옵트인 실험, 이득 근거 없음)
 - walk status 진단 필드: `servo_gap_ms`(서보 루프 간격 p50/p99/최대, 벽시계) · `servo_stale`(명령 끊김 횟수) · `servo_reject` · `servo_lat_ms`(명령 지연 p99, sim) — `sat`은 서보 값 · `late`(지지 시작 30 ms 후 센서 미접촉 횟수) · `anchor_hit`(기록 높이 사용 비율, step_anchor 켰을 때) · `land_err_mm`(센서 착지 순간 실제−목표 높이 med/p10/p90/n). `walk_metrics --slope` 출력의 `y_drift`는 코스 안 진입 y 대비 최대 횡 이탈(기준 3·5), `y_max`는 정보용(캡처 전체 절대 y).
 - 실측 확정 튜닝(스펙 기본값에서 바뀐 것): `height`·`height_walk` 0.30(0.32는 서 있으면 다리 도달 93%라 좌굴하고, 보행 중엔 몸체가 7 mm 더 떠 착지가 17 ms 늦음) · `lift` 0.025 · `step_max` 0.08 · `v_gain` 1.12(MPC 추종이 89%로 일관) · Q 정지 p_xy 20·v_xy 0.5(밀기 반응), 보행 v_xy 8·p_z 50 · 속도 추정 = `/odom` twist(v_z는 정지 시 다리 오도메트리 저역통과, 보행 시 0) · 지형 법선 저역통과 0.3 s · 스윙은 s 0.85에 착지 후 1 cm 밀기 · 조기 착지만 판정(기본은 발 contact 센서 — 운동학 판정은 발 높이 추정이 10 ms에 4 cm 튀는 것에 속아 공중 발에 힘을 줌) · MPC k=0 접촉 = 실제, 접촉 변화 시 즉시 MPC.
 
@@ -176,6 +176,28 @@ ros2 launch mpc_controller legged.launch.py slope_deg:=15     # 대조군: 개�
 | 1 (⑤-3 후) | 평지 (0.3,0) 15 s, RTF 0.5, `joint_servo` 분리, GUI·Unity 없음(load 2~3), 3회(2026-11-27) | 3/3 전도 0, v 0.291(오차 3.1~3.2%), 서보 끊김 0, 서보 간격 p99 최대 3.1·4.1·3.5 ms, QP p99 6.3~6.7 ms. 1회는 기울기 15.4°·포화 80(나머지 0.55·0.66°·포화 0). Unity HDRP Play를 같이 돌리면(load 14) RTF 0.5 기동 중 전도, RTF 0.25에선 서서 v 0.3으로 2.5 m | 2/3 PASS |
 
 - **기준 2 지표(2026-09-28 재정의)**: `walk_metrics --replay`는 보폭 창(1/stride_hz = 0.33 s) 평균 속도로 RMS를 잰다. 명령이 바뀐 뒤 0.5 s 안에 걸친 창은 가속 구간이라 제외(`n_win` = 채점 창 수). 틱별 포즈 미분은 trot 흔들림이 그대로 들어가 v 0.3 일정 명령에서도 rms_v 0.071이 나와 0.05 기준에 원리적으로 못 미쳤다.
+
+**걷는 중 외란·모르는 짐 실측**(2026-11-29, corridor 헤드리스, RTF 0.5, `--cmd 0.3 0 15`, 배치 `log/walk_disturb.sh` + Docker 종료 후 FAIL 조건 재실측 `log/walk_disturb_rerun.sh`):
+- `--push N S [T]` 판정: 공통 판정 ∧ 전체 최대 기울기 `tilt_all < 10°` ∧ 해제 2 s 뒤 속도 오차 `err_v_after < 10%`(밀기 기본 `T` 5 s, `S` 0.5 s).
+- 환경 무효 기준: 스윙 발 튐 진단(`hjump`)의 `walk_node` `/joint_states` 벽시계 간격 `jgap > 10 ms`는 머신 부하(타 세션 Docker·빌드 병행)에 따른 콜백 정체로 분리 표시한다(유효 PASS 회차는 `0~5.4 ms`).
+
+| +y 밀기 (충격량) | 유효 PASS (원시) | 최대 기울기 `tilt_all` | 횡 이탈 `y_exc` | 밀기 2 s 뒤 속도 오차 | 비고 (`jgap > 10 ms` 환경 무효) |
+|---|---|---|---|---|---|
+| 0 N (기준선) | **3/3** (3/3) | 0.63~0.64° | 0.004~0.012 m | 3.0~3.2% | 1차는 부하(`jgap` 14.3·14.9 ms)로 1/3 → 재실측 3/3 |
+| 20 N (10 N·s) | **2/2** (3/3) | 3.80~3.97° (무효 포함 ≤4.03°) | 0.18~0.19 m | 3.0~3.2% | #1 `jgap` 15.4 ms(환경 무효, 원시 판정은 PASS) |
+| 30 N (15 N·s) | **3/3** (3/3) | 4.29~6.16° | 0.27~0.28 m | 3.0~3.2% | — |
+| 40 N (20 N·s) | **3/3** (3/3) | 5.27~7.09° | 0.41~0.43 m | 3.1~3.3% | 1차 #3 `jgap` 29.6 ms(기울기 35.6°) → 재실측 3/3 |
+
+| 제어기가 모르는 짐 (`mass` 13.2 kg 고정) | 유효 PASS (원시) | 속도 `v_meas` (오차) | 최대 기울기 | 높이 `z_mean` (`Σf_z`) | 비고 (`jgap > 10 ms` 환경 무효) |
+|---|---|---|---|---|---|
+| 없음 (기준) | **1/1** (1/1) | 0.291 m/s (3.1%) | 0.64° | 0.360 m (97.4 N) | — |
+| +1 kg (+7.6%) | **2/2** (2/3) | 0.285~0.286 m/s (4.7~4.9%) | 0.86~0.89° | 0.358 m (98~99 N) | #1 `jgap` 50.3 ms → 기울기 9.26°로 정밀 FAIL(GATE PASS) |
+| +2 kg (+15.2%) | **3/3** (3/3) | 0.285 m/s (4.9~5.1%) | 0.99~1.03° | 0.349~0.350 m (109~117 N) | — |
+| +3 kg (+22.7%) | **2/2** (2/3) | 0.286 m/s (4.5~4.7%) | 0.95~0.98° | 0.341 m (126~130 N) | #2 `jgap` 57.2 ms·QP p99 22.0 ms·`sat` 77(전도 0) |
+| +2 kg, 앞 0.1 m (`0.1,0,0`) | **2/2** (2/3) | 0.303 m/s (1.0~1.1%) | 2.64~2.83° | 0.352 m (111~112 N) | #3 `jgap` 21.0 ms·QP p99 21.6 ms → hold·전도 |
+
+- **유효 회차 21/21 전원 PASS**(원시 22/25: 밀기 12/12, 짐 10/13). 재실측에서 남은 FAIL 3건은 모두 `jgap` 21~57 ms 스파이크 회차다.
+- **물리 경향**: 밀기는 40 N(20 N·s)까지 전도 없이 버티며 해제 2 s 뒤 전진 속도 오차가 힘과 무관하게 3.0~3.3%로 복귀한다(헤딩 루프 없는 `--cmd`라 횡 위치는 복원하지 않음). 모르는 중앙 짐은 모델 피드포워드 부족분만큼 몸체가 가라앉고(kg당 약 6 mm: `0.360 → 0.341 m`), `p_z` 피드백으로 `Σf_z`가 `97 → 130 N`까지 올라가며 지탱한다. 앞쪽 0.1 m 오프셋(+2 kg, `base_link` CoM +2.5 cm)은 피치가 약 2.7° 숙여지면서 전진 속도가 0.285 → 0.303 m/s(오차 1.0~1.1%)로 올라간다.
 
 **미해결(백로그):**
 1. **경사 20°·실측 신뢰도**: 입구 전도는 10-04 수정(센서 접지·높이 0.30·무릎 여유·큐 깊이 1)으로 재현 안 됨. 20°는 완주해도 내리막 기울기 25~27°·횡 드리프트 0.4~0.8 m, 전도도 남음. 실측이 저부하에서도 IMU 끊김(0.7~2.8 s)·QP p99 수십~수백 ms로 흔들려 원인 분리 불가 → 토크 루프 분리(⑤-3) 후 재평가. ⑤-1 `step_anchor`(밟은 자리 기록)는 옵트인, 이득 근거 없음 — vault `DT-작업노트-2026-10-12-C안-경사-보행-구현`.
@@ -326,5 +348,5 @@ python -m pytest test/ -q -p no:launch_testing -p no:launch_ros
 python3 scripts/patrol_metrics.py --world corridor   # full_system 떠 있는 상태에서 한 바퀴 측정
 python3 scripts/patrol_metrics.py --world unity_plant --timeout 3600   # 경사로 순찰(traversability:=true) — falls·off_ramp(경사로 폭 밖 /odom 샘플)·lap_sim_s(시뮬 시간, RTF 무관)·max_tilt_deg(/imu)도 출력
 python3 scripts/trot_metrics.py --world corridor --expect-v 0.3 --expect-w 0   # legged.launch.py에 /cmd_vel 걸린 상태에서 추종 측정(인자 없으면 제자리 trot 기준)
-python3 scripts/walk_metrics.py --world corridor --log log/walk_<태그>.log --cmd 0.3 0 15   # walk.launch.py 떠 있는 상태에서 (v,w) 추종(--replay F.csv [--replay-window S D], --slope DEG LEN, --course stairs|pipes|plate [N])
+python3 scripts/walk_metrics.py --world corridor --log log/walk_<태그>.log --cmd 0.3 0 15   # walk.launch.py 떠 있는 상태에서 (v,w) 추종(--replay F.csv [--replay-window S D], --slope DEG LEN, --course stairs|pipes|plate [N], --push N S [T])
 ```

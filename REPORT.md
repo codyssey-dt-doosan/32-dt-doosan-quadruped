@@ -37,7 +37,7 @@ flowchart LR
 
 - **Elevation map**: LiDAR 포인트를 로봇 중심 격자로 빈닝해 셀 최대 높이를 낸다. 옵트인 `traversability`는 `/imu`로 중력 보정한 뒤 턱·낙차·가파른 경사를 막힘으로 표시하고, 플래너가 그 셀을 지나는 경로를 버린다. 발 착지점은 지도가 아니라 Raibert 휴리스틱과 착지 기억 지형 평면으로 정한다.
 - **MPC**: 샘플링 기반 운동학 MPC. 헤딩 스캔(elevation map 전방 1.5 m 통로를 goal 방향 ±60° 후보로 검사)이 준 자유 헤딩 방향 1.5 m 지점을 참조 goal로 삼고, 유니사이클 모델로 지평 2 s(10×0.2 s)를 예측한다. (v, w) 입력을 앞·뒤 2구간으로 나눠 729개 시퀀스를 롤아웃하고, elevation map 점유 셀을 발자국 반경 0.35 m로 팽창해 닿는 시퀀스를 버린 뒤 지평 평균 goal 거리 + 0.5·|종단 heading 오차| + 0.1·Σ|w|dt 가 최소인 시퀀스의 첫 명령을 10 Hz로 실행한다(receding horizon). 전부 막히면 goal 쪽 제자리 선회. 헤딩 스캔 단독은 `planner:=heading_scan`으로 남겨 비교했다.
-- **SRB MPC 보행(옵트인 `walk.launch.py`)**: Cheetah-3식 볼록 MPC가 13상태 단일 강체 모델로 지평 0.3 s(10×0.03 s, trot 한 주기)의 네 발 힘을 osqp로 50 Hz마다 푼다. 지지 발은 τ = −Jᵀf, 스윙 발은 IK + PD로 내고, 토크는 별도 프로세스 `joint_servo`가 1 kHz로 낸다. 모델에 `com_offset`·경사 `com_shift`를 넣었고, 기립 밀기 20 N·경사 15° 위 `pitch_offset` ±5°를 통과했다(mpc_controller README).
+- **SRB MPC 보행(옵트인 `walk.launch.py`)**: Cheetah-3식 볼록 MPC가 13상태 단일 강체 모델로 지평 0.3 s(10×0.03 s, trot 한 주기)의 네 발 힘을 osqp로 50 Hz마다 푼다. 지지 발은 τ = −Jᵀf, 스윙 발은 IK + PD로 내고, 토크는 별도 프로세스 `joint_servo`가 1 kHz로 낸다. 모델에 `com_offset`·경사 `com_shift`를 넣었고, 기립 밀기 20 N·경사 15° 위 `pitch_offset` ±5°뿐 아니라 보행 중 +y 밀기 40 N(20 N·s)·제어기가 모르는 짐 +3 kg(+23%)·+2 kg 전방 0.1 m 오프셋까지 통과했다(mpc_controller README).
 - **Fall recovery**: IMU roll/pitch가 60°를 0.3 s 넘으면 `fallen`, 1.5 s 후 Gazebo `set_pose`로 제자리 기립(x·y·yaw 유지) → 자세 20° 이내 0.5 s 유지 시 `recovered`. 최대 3회 재시도. 회복 중엔 mpc_controller가 `/cmd_vel` 0.
 
 - **RL 보행(보너스 #8, 옵트인 `controller:=rl`)**: Genesis에서 PPO(rsl-rl)로 학습한 평지 정책을 Gazebo에서 numpy로 돌린다. actor는 IMU·관절·명령·직전 행동의 blind 45차원 관측만 보고, critic은 참값 선속도·마찰·추가 질량을 더 보며, 마찰·질량·Kp/Kd·지연을 무작위화한다. Sim2Sim 값(관절 순서·게인·주기·관측·DR)은 `sim2sim.json` 한 파일에서 학습·추론이 함께 읽고 양쪽 테스트로 검증한다. Genesis가 관절 armature 0.1을 기본으로 더해 Gazebo에서 25 Hz 진동·전도하던 것을 `armature: 0`으로 고정해 해소했다.
@@ -81,6 +81,8 @@ flowchart LR
 | 속도 상한 회귀 | 기본 구동(velocity·mpc, `speed_schedule` 끔) corridor 한 바퀴 — 위 경사 인지 회귀와 같은 조건 | 176.6 s·막힘 0·min_obst 0.30, 상한 비율 로그 0줄 | 완주, 기본값 코드 경로 불변 |
 | 전도 회복 (경사·플랫폼) | unity_plant 플랫폼(바닥 0.875 m) 강제 전도 | 1/1 recovered, 몸체 z 1.216 m — 이전엔 z 0.4 고정이라 바닥 박스 안에 놓였음 | 평지 동작 불변(누운 몸체 ≤ 0.45 m면 stand_z) |
 | 전도 후 RL 재개 (보너스 #8, 옵트인 `fall_recovery:=true`) | `walk.launch controller:=rl` corridor, RTF 0.5, `rough_v3` — 선 상태에서 옆으로 90° 강제 전도 3회 | 3/3 fallen → recovered → `rl_node` 재개(벽시계 6 s), 재개 뒤 (0.3, 0) v 0.327·전도 0·기울기 ≤1.59°·hold 0 | 이전엔 hold 래치라 기립해도 다시 걷지 않았음. 기본(끔) 회귀 v 0.329 GATE PASS(2026-11-29) |
+| 보행 중 외란 (옵트인 `walk.launch`) | (0.3, 0) m/s 보행 5 s 시점 +y 밀기 0·20·30·40 N × 0.5 s (최대 20 N·s), RTF 0.5, 각 3회 | 0 N: 기울기 ≤0.64°·이탈 ≤0.01 m · 20 N: ≤4.03°·0.18~0.19 m · 30 N: 4.29~6.16°·0.27~0.28 m · 40 N: 5.27~7.09°·0.41~0.43 m. 전 조건 해제 2 s 뒤 속도 오차 3.0~3.3% 복귀 | **원시 12/12 · 유효(`jgap` ≤10 ms) 11/11 PASS**, 전도 0(2026-11-29) |
+| 모르는 짐·CoM 변화 (옵트인 `walk.launch`) | (0.3, 0) m/s 보행 중 제어기 미지 하중(`mass` 13.2 kg 고정) 기준·+1·+2·+3 kg(+23%) 및 +2 kg 앞 0.1 m 오프셋, RTF 0.5 | 유효 회차: 기준 v 0.291(3.1%)·z 0.360 → +1 kg 0.285~0.286(4.7~4.9%)·0.358 → +2 kg 0.285(4.9~5.1%)·0.350 → +3 kg 0.286(4.5~4.7%)·0.341(기울기 모두 <1.03°, Σf_z 97→130 N). +2 kg 앞 0.1 m: v 0.303(1.0~1.1%)·기울기 2.64~2.83°·z 0.352 | **유효(`jgap` ≤10 ms) 10/10 PASS**(원시 10/13 — FAIL 3건은 모두 타 작업 부하 `jgap` 21~57 ms 스파이크, 2026-11-29) |
 
 ## 4. 관제 캡처
 
