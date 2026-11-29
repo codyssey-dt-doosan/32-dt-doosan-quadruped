@@ -55,7 +55,7 @@ class RecoveryEnv(Go2BoxEnv):
         pitch = math.radians(rc["pitch_max_deg"]) * (2 * torch.rand(n, device=gs.device) - 1)
         quat = roll_pitch_quat(torch.deg2rad(roll_deg), pitch)
         pos = torch.tensor([0.0, 0.0, 0.5], device=gs.device).repeat(n, 1)
-        dof = self.dof_lower + (self.dof_upper - self.dof_lower) * torch.rand((n, self.num_actions), device=gs.device)
+        dof = self._sample_dofs(n)
         self.robot.set_pos(pos, zero_velocity=True)
         self.robot.set_quat(quat, zero_velocity=True)
         self.robot.set_dofs_position(dof, self.motors_dof_idx, zero_velocity=True)
@@ -68,6 +68,12 @@ class RecoveryEnv(Go2BoxEnv):
         grav = transform_by_quat(self.global_gravity.expand(n, 3), inv_quat(q))
         ok = ~self.scene.get_error_envs_mask()
         return self.robot.get_pos(), q, self.robot.get_dofs_position(self.motors_dof_idx), tilt_of(grav), ok
+
+    def _sample_dofs(self, n):
+        """안착 시작 관절: Q_NOM ± joint_spread 균등을 관절 한계로 자른다(한계 안 균등이면 다리가 등 위로 접힌 자세가 대부분)."""
+        s = self.rc["joint_spread"]
+        q = self.default_dof_pos + s * (2 * torch.rand((n, self.num_actions), device=gs.device) - 1)
+        return torch.clamp(q, self.dof_lower, self.dof_upper)
 
     def build_pose_bank(self, n_per_bucket):
         """안착 후 기울기로 버킷을 고르게 채운 넘어진 포즈 풀. 덜 찬 버킷은 그 roll 대역을 집중 샘플링, 모자라면 복제(경고)."""
@@ -130,7 +136,7 @@ class RecoveryEnv(Go2BoxEnv):
         return upright_reward(self.projected_gravity[:, 2])
 
     def _reward_height(self):  # 바로 누운 뒤에만(뒤집힌 채 튀어 오르는 꼼수 차단)
-        h = torch.exp(-torch.square(self.base_pos[:, 2] - self.reward_cfg["height_target"]) / 0.01)
+        h = torch.exp(-torch.square(self.base_pos[:, 2] - self.reward_cfg["height_target"]) / self.reward_cfg["height_sigma2"])
         return h * (self._tilt() < self.reward_cfg["height_gate_deg"])
 
     def _reward_nominal(self):
