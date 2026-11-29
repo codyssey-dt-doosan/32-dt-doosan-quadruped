@@ -13,7 +13,8 @@ from mpc_controller.balance_node import KD_START, KP_START, STANDUP_S, blend
 from mpc_controller.joint_servo import pack_cmd, unpack_cmd
 from mpc_controller.leg_kinematics import LIMITS
 from mpc_controller.legged_model import JOINTS
-from mpc_controller.rl_node import RlNode, fall_resume, resolve_policy, rl_supervise, startup_gains, status_line
+from mpc_controller.fall_link import SelfRelease
+from mpc_controller.rl_node import RlNode, fall_resume, hold_cause, resolve_policy, rl_supervise, startup_gains, status_line
 from mpc_controller.rl_obs import action_to_q, build_obs, cmd_or_zero, joints_by_name, projected_gravity
 
 CFG = sim2sim.load(Path(__file__).resolve().parents[1] / "config/sim2sim.json")
@@ -74,7 +75,9 @@ def test_fall_resume_needs_fall_then_recovered():
 def test_fall_cb_resumes_at_blend():             # Node 없이 _fall_cb만: 가짜 self(rclpy.init 안 함)
     log = SimpleNamespace(info=lambda *_: None)
     n = SimpleNamespace(mode="hold", t0=1.0, fall_seen=False, k=7, last_action=np.ones(12), tilt=3.0,
-                        _now=lambda: 50.0, get_logger=lambda: log)
+                        _now=lambda: 50.0, get_logger=lambda: log, fall_mode="set_pose", yielding=False,
+                        release=SelfRelease())
+    n._resume = lambda reason: RlNode._resume(n, reason)
     for s in ["recovered", "fallen", "recovering"]:
         RlNode._fall_cb(n, String(data=s)); assert n.mode == "hold"
     RlNode._fall_cb(n, String(data="recovered"))
@@ -124,3 +127,53 @@ def test_cmd_roundtrip_layout():
 def test_action_to_q_clips_to_limits():
     q = action_to_q(CFG, np.full(12, 100.0)).reshape(4, 3)
     assert np.allclose(q, [hi for _, hi in LIMITS])
+
+
+def _fake(**kw):
+    log = SimpleNamespace(info=lambda *_: None)
+    n = SimpleNamespace(mode="hold", t0=1.0, fall_seen=False, k=7, last_action=np.ones(12), tilt=3.0, cfg=CFG,
+                        _now=lambda: 50.0, get_logger=lambda: log, fall_mode="joint", yielding=False,
+                        release=SelfRelease(), hold_cause="tilt")
+    n.__dict__.update(kw)
+    n._resume = lambda reason: RlNode._resume(n, reason)
+    return n
+
+
+def test_hold_cause_separates_tilt_from_sensor():
+    assert hold_cause(50.0, 0.0, 0.0, True, CFG) == "tilt"
+    assert hold_cause(10.0, 0.5, 0.0, True, CFG) == "sensor"
+    assert hold_cause(50.0, 0.0, 0.0, False, CFG) == "sensor"
+    assert hold_cause(10.0, 0.0, 0.0, True, CFG) is None
+
+
+def test_fall_cb_joint_mode_yields_then_resumes():
+    n = _fake(mode="run")
+    RlNode._fall_cb(n, String(data="fallen"))
+    assert n.mode == "hold" and n.yielding and n.fall_seen
+    RlNode._fall_cb(n, String(data="recovered"))
+    assert n.mode == "run" and not n.yielding
+
+
+def test_fall_cb_set_pose_mode_never_yields():
+    n = _fake(fall_mode="set_pose")
+    RlNode._fall_cb(n, String(data="fallen"))
+    assert not n.yielding and n.fall_seen
+
+
+def test_self_release_only_for_tilt_hold_in_joint_mode():
+    n = _fake()
+    RlNode._hold_tick(n, 10.0, 0.0, 0.0)
+    RlNode._hold_tick(n, 10.6, 0.0, 0.0)
+    assert n.mode == "run"
+    for kw in ({"hold_cause": "sensor"}, {"fall_mode": "set_pose"}, {"fall_seen": True}):
+        m = _fake(**kw)
+        RlNode._hold_tick(m, 10.0, 0.0, 0.0)
+        RlNode._hold_tick(m, 10.6, 0.0, 0.0)
+        assert m.mode == "hold", kw
+
+
+def test_self_release_needs_fresh_sensors():
+    n = _fake()
+    RlNode._hold_tick(n, 10.0, 0.0, 0.0)
+    RlNode._hold_tick(n, 10.6, 0.5, 0.0)
+    assert n.mode == "hold"
