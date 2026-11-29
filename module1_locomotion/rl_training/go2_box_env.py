@@ -324,8 +324,9 @@ class Go2BoxEnv:
         # 지형 모드면 타일 영역(border 안쪽) 이탈
         base_hit = (contacts["link_a"] == self.base_link_idx) | (contacts["link_b"] == self.base_link_idx)
         self.reset_buf = self.episode_length_buf > self.max_episode_length
-        self.reset_buf |= -self.projected_gravity[:, 2] < self.cos_tilt_max
-        self.reset_buf |= (base_hit & contacts["valid_mask"]).any(dim=-1)
+        if self.env_cfg.get("terminate_on_fall", True):  # RecoveryEnv(기립 학습)는 누운 채로 시작하므로 끈다
+            self.reset_buf |= -self.projected_gravity[:, 2] < self.cos_tilt_max
+            self.reset_buf |= (base_hit & contacts["valid_mask"]).any(dim=-1)
         self.reset_buf |= self.scene.get_error_envs_mask()
         if self.terrain is not None:
             xy = self.base_pos[:, :2]
