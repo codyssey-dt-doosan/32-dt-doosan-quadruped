@@ -51,6 +51,7 @@ class RecoveryEnv(Go2BoxEnv):
     def _settle(self, roll_deg):
         """roll (n,) [deg]로 z 0.5에 놓고 kp 0·kd settle_kd 감쇠로 settle_s 안착 → (pos, quat, dof_pos, tilt, 정상 env)."""
         n, rc = self.num_envs, self.rc
+        roll_deg = torch.as_tensor(roll_deg, dtype=gs.tc_float, device=gs.device)  # 호출자 장치(CPU 등)와 무관하게
         pitch = math.radians(rc["pitch_max_deg"]) * (2 * torch.rand(n, device=gs.device) - 1)
         quat = roll_pitch_quat(torch.deg2rad(roll_deg), pitch)
         pos = torch.tensor([0.0, 0.0, 0.5], device=gs.device).repeat(n, 1)
@@ -108,7 +109,10 @@ class RecoveryEnv(Go2BoxEnv):
         if len(idx) == 0:
             return
         j = torch.randint(len(self.pose_bank["base_pos"]), (len(idx),), device=gs.device)
-        pos, quat, dof = (self.pose_bank[k][j] for k in ("base_pos", "base_quat", "dof_pos"))
+        self._place(idx, *(self.pose_bank[k][j] for k in ("base_pos", "base_quat", "dof_pos")))
+
+    def _place(self, idx, pos, quat, dof):
+        """env idx에 포즈를 놓고(속도 0) 상태 버퍼를 맞춘다. 관측은 호출자가 _update_observation으로."""
         self.robot.set_pos(pos, envs_idx=idx, zero_velocity=True)
         self.robot.set_quat(quat, envs_idx=idx, zero_velocity=True)
         self.robot.set_dofs_position(dof, self.motors_dof_idx, envs_idx=idx, zero_velocity=True)

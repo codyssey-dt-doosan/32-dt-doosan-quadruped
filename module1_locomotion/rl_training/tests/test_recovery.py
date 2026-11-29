@@ -121,3 +121,19 @@ def test_recovered_window_needs_pose_and_hold():
     assert not recovered_within(tilt=[10] * 20, pose_err=[0.3] * 20, z=[0.3] * 20, dt=0.02, hold_s=0.5)  # 0.4 s뿐
     assert recovered_within(tilt=[10] * 30, pose_err=[0.3] * 30, z=[0.3] * 30, dt=0.02, hold_s=0.5)
     assert not recovered_within(tilt=[10] * 30, pose_err=[0.3] * 30, z=[0.2] * 30, dt=0.02, hold_s=0.5)  # 낮음
+
+
+# ---- 최종 리뷰 수정 ----
+@pytest.mark.skipif(not torch.backends.mps.is_available(), reason="다른 장치 텐서를 만들 MPS 없음")
+def test_settle_accepts_roll_on_other_device(env):  # I-1: eval이 CPU roll을 GPU env에 넘기면 장치 혼용으로 죽던 것
+    out = env._settle(torch.full((env.num_envs,), 90.0, device="mps"))
+    assert out[3].shape == (env.num_envs,)
+
+
+def test_place_sets_poses_in_env_order(env):  # M-2: eval이 안착 포즈를 무작위 복원추출하지 않고 env 순서대로 둔다
+    pos, quat, dof, tilt, _ = env._settle(torch.tensor([90.0, -90.0, 180.0, 60.0, -60.0, 120.0, -120.0, 0.0]))
+    env.reset()
+    env._place(torch.arange(env.num_envs), pos, quat, dof)
+    env._update_observation()
+    got = torch.rad2deg(torch.acos(torch.clamp(-env.projected_gravity[:, 2], -1, 1)))
+    assert torch.allclose(got, tilt, atol=1e-3)
