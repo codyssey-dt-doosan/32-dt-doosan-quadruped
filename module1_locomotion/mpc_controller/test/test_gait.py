@@ -215,3 +215,14 @@ def test_slope_signal_down_is_descent_along_travel():
     assert slope_signal("down", up, 0.0, 0.0, -1.0) == pytest.approx(20.0)  # 후진이면 반대
     assert slope_signal("down", up, 0.0, 8.0, 1.0) == pytest.approx(8.0)  # 몸체가 내리막 쪽으로 숙임(경사 끝) — 큰 값
     assert slope_signal("down", None, 0.0, 0.0, 1.0) == 0.0
+
+
+def test_gait_from_params_keeps_crawl_settings():
+    """walk_node 생성·전도 재개(_resume)가 같은 함수로 Gait를 만든다 — 재개 때 trot 기본값으로 돌아가지 않게."""
+    from mpc_controller.walk_node import gait_from_params
+
+    p = {"stride_hz": 3.0, "duty": 0.5, "crawl_hz": 1.2, "crawl_duty": 0.8, "gait_mode": "crawl"}
+    g = gait_from_params(p)
+    assert g.mode == "crawl" and g.hz == 1.2 and g.duty == 0.8 and not g.active
+    assert gait_from_params({**p, "gait_mode": "auto"}).mode == "trot"
+    assert gait_from_params({**p, "gait_mode": "trot"}).modes["crawl"][:2] == (1.2, 0.8)

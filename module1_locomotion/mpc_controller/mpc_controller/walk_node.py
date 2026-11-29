@@ -44,6 +44,11 @@ def walk_hold_cause(fail_s, tilt_deg, imu_age, joint_age, ik_fail_run):
     return "tilt" if supervise(0.0, tilt_deg, 0.0, 0.0) == "hold" else None
 
 
+def gait_from_params(p: dict) -> Gait:
+    """노드 파라미터 → Gait(생성·전도 재개 공용). auto는 trot에서 시작해 판정으로 바뀐다."""
+    return Gait(p["stride_hz"], p["duty"], p["crawl_hz"], p["crawl_duty"], mode="crawl" if p["gait_mode"] == "crawl" else "trot")
+
+
 def sensor_touching(stamps, now: float, hold: float) -> np.ndarray:
     """발별 마지막 '접촉 있음' 수신 시각 → 지금 닿아 있나. gz contact 센서는 접촉이 있을 때만 발행하므로 신선도로 판정."""
     return np.array([t is not None and now - t <= hold for t in stamps])
@@ -182,7 +187,7 @@ class WalkNode(Node):
             raise ValueError(f"gait_slope_dir는 any|down: {self.p['gait_slope_dir']}")
         if not 0.75 <= self.p["crawl_duty"] < 1.0:
             raise ValueError(f"crawl_duty는 [0.75, 1) — 0.75 미만이면 2발 지지 구간이 생겨 3발 지지가 깨짐: {self.p['crawl_duty']}")
-        self.gait = Gait(self.p["stride_hz"], self.p["duty"], self.p["crawl_hz"], self.p["crawl_duty"], mode="crawl" if self.p["gait_mode"] == "crawl" else "trot")
+        self.gait = gait_from_params(self.p)
         self.slope_on = self.slow_on = False
         self.tilt_f = 0.0  # auto 경사 판정용 기울기 저역통과(τ 0.3 s, n_f와 같음) — hold 감시는 원시 tilt_deg
         self.pitch_f = 0.0  # gait_slope_dir:=down용 몸체 pitch 저역통과 ° (코 숙임 +)
@@ -271,7 +276,9 @@ class WalkNode(Node):
         """전도 직전에 무너진 지면 추정·gait·명령·실패 카운터를 버리고 블렌드부터 다시 시작."""
         self.memory, self.history = FootMemory(), StepHistory()
         self.n_f, self.vz_f = None, 0.0
-        self.gait = Gait(self.p["stride_hz"], self.p["duty"])
+        self.gait = gait_from_params(self.p)
+        self.slope_on = self.slow_on = False
+        self.tilt_f = self.pitch_f = 0.0
         self.v_cmd = self.w_cmd = 0.0
         self.mpc_fail_since, self.ik_fail_run, self.f_prev = None, 0, None
         self.tau_ff, self.q_sw, self.stance = np.zeros(12), Q_NOM12.copy(), np.ones(4, bool)

@@ -64,7 +64,7 @@ def _walk_fake(**kw):
     log = SimpleNamespace(info=lambda *_: None)
     n = SimpleNamespace(mode="hold", t0=1.0, fall_seen=False, fall_mode="joint", yielding=False, hold_cause="solver",
                         release=SelfRelease(), tilt_deg=3.0, _now=lambda: 50.0, get_logger=lambda: log,
-                        p={"stride_hz": 2.0, "duty": 0.5, "height": 0.30}, memory="old", history="old", n_f=np.ones(3),
+                        p={"stride_hz": 2.0, "duty": 0.5, "crawl_hz": 1.5, "crawl_duty": 0.75, "gait_mode": "trot", "height": 0.30}, memory="old", history="old", n_f=np.ones(3),
                         vz_f=1.0, gait="old", v_cmd=0.3, w_cmd=0.2, mpc_fail_since=40.0, ik_fail_run=25, f_prev=np.ones(12),
                         tau_ff=np.ones(12), q_sw=np.zeros(12), stance=np.zeros(4, bool), h_ref=0.1, h_prev=1.0, h_tgt_prev=1.0,
                         land_tgt=np.ones((4, 3)), joint_stamp=50.0)
