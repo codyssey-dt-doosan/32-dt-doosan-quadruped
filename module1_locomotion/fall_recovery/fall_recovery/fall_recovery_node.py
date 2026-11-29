@@ -1,14 +1,30 @@
-"""IMU로 전도를 감지하고 Gazebo 포즈 리셋으로 제자리 기립시킨다. 상태는 /fall_recovery/status."""
+"""IMU로 전도를 감지하고 제자리 기립시킨다. 상태는 /fall_recovery/status.
+
+mode:=set_pose(기본): Gazebo 포즈 리셋(순간이동). mode:=joint(walk.launch fall_mode:=joint): /imu 콜백(200 Hz)이
+상태 기계와 /walk/joint_cmd를 맡는다 — fallen·failed 감쇠, recovering 기립 정책, recovered 뒤 보행 노드 첫 명령까지
+마지막 기립 명령(핸드오버). 그 밖(idle 등)에는 아무것도 내지 않는다(보행 노드 차례).
+"""
 
 import math
 import re
 import subprocess
 
+from pathlib import Path
+
+import numpy as np
 import rclpy
+from ament_index_python.packages import get_package_share_directory
 from rclpy.node import Node
+from rclpy.qos import QoSProfile, ReliabilityPolicy
 from nav_msgs.msg import Odometry
-from sensor_msgs.msg import Imu
-from std_msgs.msg import String
+from sensor_msgs.msg import Imu, JointState
+from std_msgs.msg import Float64MultiArray, String
+
+from mpc_controller import sim2sim
+from mpc_controller.joint_servo import pack_cmd
+from mpc_controller.rl_obs import Q_NOM12, joints_by_name, projected_gravity
+
+from fall_recovery.joint_recovery import Handover, RecoveryRunner, damp_cmd, is_walker_cmd, load_recovery
 
 IDLE = "idle"
 FALLEN = "fallen"
@@ -23,6 +39,36 @@ def tilt_deg(qx: float, qy: float, qz: float, qw: float) -> float:
     sp = max(-1.0, min(1.0, 2 * (qw * qy - qz * qx)))
     pitch = math.asin(sp)
     return math.degrees(max(abs(roll), abs(pitch)))
+
+
+def tilt_acos_deg(qx: float, qy: float, qz: float, qw: float) -> float:
+    """몸체 z축과 연직의 각 acos(R[2,2]) [deg] — 보행 노드와 같은 식. 뒤집힘(180°)도 구분한다."""
+    n2 = qx * qx + qy * qy + qz * qz + qw * qw
+    return math.degrees(math.acos(max(-1.0, min(1.0, 1 - 2 * (qx * qx + qy * qy) / n2))))
+
+
+def pose_near_nominal(q, q_nom, tol: float) -> bool:
+    return q is not None and float(np.max(np.abs(np.asarray(q) - np.asarray(q_nom)))) <= tol
+
+
+def joint_publish(state: str, handover_active: bool) -> str:
+    if state in (FALLEN, FAILED):
+        return "damp"
+    if state == RECOVERING:
+        return "policy"
+    return "hold_last" if state == RECOVERED and handover_active else "none"
+
+
+def joint_command(state, handover_active, q, policy_cmd, last_cmd, now):
+    """mode:=joint 발행 결정. None이면 내지 않는다. 감쇠 폴백은 활성 구간(joint_publish != none)에서만."""
+    kind = joint_publish(state, handover_active)
+    if kind == "none":
+        return None
+    if kind == "policy" and q is not None and policy_cmd is not None:
+        return pack_cmd(now, *policy_cmd, 0.0)
+    if kind == "hold_last" and last_cmd is not None:
+        return [float(now), *last_cmd[1:]]
+    return damp_cmd(now)
 
 
 class FallStateMachine:
@@ -68,7 +114,7 @@ class FallStateMachine:
         self._upright_since = None
         return True
 
-    def update(self, t: float, tilt: float) -> bool:
+    def update(self, t: float, tilt: float, pose_ok: bool = True) -> bool:
         if self.state == IDLE:
             if tilt > self.fall_deg:
                 if self._tilt_since is None:
@@ -87,7 +133,7 @@ class FallStateMachine:
             return False
 
         if self.state == RECOVERING:
-            if tilt < self.upright_deg:
+            if tilt < self.upright_deg and pose_ok:
                 if self._upright_since is None:
                     self._upright_since = t
                 elif t - self._upright_since >= self.upright_hold:
@@ -157,6 +203,14 @@ class FallRecoveryNode(Node):
         self.declare_parameter("recover_delay", 1.5)
         self.declare_parameter("max_retries", 3)
         self.declare_parameter("stand_z", 0.4)
+        self.declare_parameter("reset_timeout", 5.0)
+        self.declare_parameter("mode", "set_pose")
+        self.declare_parameter("policy", "recovery_v1.npz")
+        self.declare_parameter("pose_tol", 0.45)
+        self.declare_parameter("handover_cap", 0.2)
+        self.mode = self.get_parameter("mode").value
+        if self.mode not in ("set_pose", "joint"):
+            raise ValueError(f"mode는 set_pose|joint: {self.mode!r}")
 
         self.sm = FallStateMachine(
             fall_deg=self.get_parameter("fall_deg").value,
@@ -164,16 +218,76 @@ class FallRecoveryNode(Node):
             debounce=self.get_parameter("debounce").value,
             recover_delay=self.get_parameter("recover_delay").value,
             max_retries=self.get_parameter("max_retries").value,
+            reset_timeout=self.get_parameter("reset_timeout").value,
         )
         self.tilt: float | None = None
         self.odom_msg: Odometry | None = None
 
-        self.create_subscription(Imu, "/imu", self.imu_cb, 10)
-        self.create_subscription(Odometry, "/odom", self.odom_cb, 10)
         self.pub = self.create_publisher(String, "/fall_recovery/status", 10)
-        self.create_timer(0.1, self._tick)
+        if self.mode == "joint":
+            self._init_joint()
+        else:
+            self.create_subscription(Imu, "/imu", self.imu_cb, 10)
+            self.create_subscription(Odometry, "/odom", self.odom_cb, 10)
+            self.create_timer(0.1, self._tick)
         self.create_timer(0.5, self._publish_status)
-        self.get_logger().info("fall_recovery started (도훈)")
+        self.get_logger().info(f"fall_recovery started (도훈, mode={self.mode})")
+
+    def _init_joint(self) -> None:
+        from mpc_controller.rl_node import resolve_policy  # 정책 경로 규칙을 rl_node와 같게
+
+        try:
+            path = resolve_policy(self.get_parameter("policy").value, Path(get_package_share_directory("mpc_controller")))
+            policy, self.cfg = load_recovery(path, sim2sim.load())
+        except (FileNotFoundError, ValueError) as e:
+            self.get_logger().error(str(e))
+            raise SystemExit(1)
+        self.runner = RecoveryRunner(policy, self.cfg)
+        self.handover = Handover(self.get_parameter("handover_cap").value)
+        self.pose_tol = self.get_parameter("pose_tol").value
+        self.q = self.qd = None
+        self.last_cmd = None
+        qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
+        self.cmd_pub = self.create_publisher(Float64MultiArray, "/walk/joint_cmd", qos)
+        self.create_subscription(Float64MultiArray, "/walk/joint_cmd", self._walk_cmd_cb, qos)
+        self.create_subscription(JointState, "/joint_states", self._joint_cb, 1)
+        self.create_subscription(Imu, "/imu", self._imu_joint, 10)
+        self.get_logger().info(f"기립 정책 {path} kp={self.cfg['kp']} kd={self.cfg['kd']}")
+
+    def _joint_cb(self, msg: JointState) -> None:
+        r = joints_by_name(msg.name, msg.position, msg.velocity)
+        if r is not None:
+            self.q, self.qd = r
+
+    def _walk_cmd_cb(self, msg: Float64MultiArray) -> None:
+        if len(msg.data) > 13 and is_walker_cmd(msg.data, self.cfg["kp"]):
+            self.handover.seen()
+
+    def _imu_joint(self, msg: Imu) -> None:
+        """200 Hz: 상태 기계 → 발행. IMU 무효면 상태 기계는 그대로, 활성 구간이면 감쇠만."""
+        now = self._now()
+        o, av = msg.orientation, msg.angular_velocity
+        grav = projected_gravity([o.x, o.y, o.z, o.w])
+        if grav is not None:
+            self.tilt = tilt_acos_deg(o.x, o.y, o.z, o.w)
+            prev = self.sm.state
+            if self.sm.update(now, self.tilt, pose_near_nominal(self.q, Q_NOM12, self.pose_tol)):
+                self.runner.reset()
+                self.get_logger().info(f"관절 기립 시도 {self.sm.retries}/{self.sm.max_retries}")
+            if self.sm.state != prev:
+                self.get_logger().info(f"상태 {prev} → {self.sm.state} (tilt {self.tilt:.1f}°)")
+                self._publish_status()
+                if self.sm.state == RECOVERED:
+                    self.handover.start(now)
+        policy_cmd = None
+        if self.sm.state == RECOVERING and grav is not None and self.q is not None:
+            policy_cmd = self.runner.step(np.array([av.x, av.y, av.z]), grav, self.q, self.qd)
+        out = joint_command(self.sm.state, self.handover.active(now), self.q, policy_cmd, self.last_cmd, now)
+        if out is None:
+            return
+        if policy_cmd is not None:
+            self.last_cmd = out
+        self.cmd_pub.publish(Float64MultiArray(data=out))
 
     def imu_cb(self, msg: Imu) -> None:
         q = msg.orientation
