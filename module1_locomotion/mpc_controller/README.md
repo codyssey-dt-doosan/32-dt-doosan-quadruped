@@ -38,6 +38,41 @@ goal·odom·elevation_map 중 하나라도 `timeout`(1 s) 미수신 → 0. `/fal
 mpc: `horizon` 10 · `dt` 0.2 · `n_w` 9 · `w_turn` 0.1 · `w_head` 0.5 · `v_min` 0.0(<0이면 후진 후보 추가, 예 -0.25. 포켓 갇힘 재발 시)
 heading_scan(참조 헤딩으로 mpc도 사용): `lookahead` 1.5 · `scan_max_deg` 60 · `scan_step_deg` 10 · `hysteresis_deg` 15(직전 헤딩이 자유이고 goal 오차가 최적 후보보다 이만큼 이상 나쁘지 않으면 유지, 좌/우 채터링 방지) · `k_ang` 1.5(heading_scan 전용)
 
+## 상황별 속도 상한 (`speed_schedule`, 옵트인)
+
+평지 직진은 `v_max`로, 경사·회전·장애물 근처는 `v_slow`로 걷는다. 고정 `v_max` 0.8이 경사로 이탈·틈 끼임으로 0/3이었고, 실패는 경사와 장애물 근처에서만 났다.
+
+```
+v_cap = min( v_max,
+             v_slow                               if 경사,
+             선형(|h| turn_lo → turn_hi,          v_max → v_slow),
+             선형(전방 최근접 near_hi → near_lo,  v_max → v_slow) )
+```
+
+- 경사: `/imu` 쿼터니언의 max(|roll|, |pitch|)가 `slope_enter_deg`를 넘으면 켜고, `slope_exit_deg` 밑이면 끈다(평지 gait 흔들림 최대 2.2°). `/odom`은 2D라 roll·pitch가 없다. `/imu`가 `timeout` 넘게 끊기면 경사로 본다.
+- 회전: 출력 `w`가 아니라 참조 헤딩 오차 `|h|` — `w`를 쓰면 v_cap ↔ w가 서로 흔든다.
+- 근접: 로봇 프레임 전방 반평면(x ≥ 0)의 점유 셀까지 유클리드 최근접 거리. 참조 헤딩 통로 안에서 재면 `pick_heading`이 빈 통로만 골라 감속이 안 걸린다.
+- `v_cap`은 `plan_mpc`·`goal_to_cmd`의 `v_max` 자리로 들어간다. 막힘(`h is None`)이면 지금 경로 그대로. `v_slow > v_max`는 `v_max`로 자른다.
+- 파라미터(기본): `speed_schedule` false · `v_slow` 0.5 · `slope_enter_deg` 4.0 · `slope_exit_deg` 2.5 · `turn_lo_deg` 15 · `turn_hi_deg` 45 · `near_lo` 0.55 · `near_hi` 0.75. 매 틱 읽으므로 `ros2 param set`이 바로 먹는다.
+- 런치 인자: `v_max`(0.5)·`speed_schedule`(false) — `mpc_controller.launch.py`·`full_system.launch.py` 둘 다.
+- 로그: 10 s 계산 시간 줄 끝에 `속도 상한 비율 평지 a% 경사 b% 회전 c% 근접 d%`(꺼져 있으면 안 붙는다).
+
+```bash
+ros2 launch simulation full_system.launch.py gui:=false inspection:=false gas_safety:=false world:=unity_plant locomotion:=legged traversability:=true v_max:=0.8 speed_schedule:=true
+```
+
+실측(unity_plant 1랩, legged + mpc + traversability, 2026-11-29):
+
+| 조건 | 결과 (lap_sim — 시뮬 시간) |
+|---|---|
+| 고정 `v_max` 0.5 | 1/1, 369.0 s, 전도 0 (헤드리스) |
+| 고정 `v_max` 0.65 | 3/3, 297.0·296.0·298.5 s, 전도 0·이탈 0 (Unity CLI, RTF 약 0.21) |
+| 고정 `v_max` 0.8 | 0/3 — 경사로 북쪽 가장자리 이탈·전도, 위층 기계 0.2 m 틈 끼임 (헤드리스) |
+| **schedule 0.8 / `v_slow` 0.5** | **헤드리스 3/3 278.0·277.0·275.5 s, Unity CLI 3/3 272.5·273.0·272.5 s**, 전도 0·이탈 0, 막힘 1~3. 상한 비율 평지 57~61%·경사 8~9%·회전 13%·근접 18~22% |
+| schedule 0.8 / `v_slow` 0.65 | 헤드리스 5회 중 무사고 3(262.0~267.5 s). 나머지는 경사로 입구 x 8에서 전도 1회(뒤집힘 뒤 회복), 같은 곳에서 회전 갇힘으로 timeout 1회. 무사고 3회 중 1회도 최대 기울기 49° — 기각 |
+
+`v_slow`가 경사 감속값이기도 하다. 추정 원인: 감속은 기울기가 4°를 넘은 뒤에 걸리므로(경사로 선행 감속은 범위 밖), 입구에서 0.8 → 0.65로는 덜 줄어 불안정하다. 갇힘 1회는 궤적 기록이 없어 원인 미확인. 회귀: 기본(schedule 끔) corridor 176.6 s·막힘 0, 비율 로그 없음.
+
 ## 다리 애니메이션 (`leg_animation_node`)
 
 시각 효과 전용. 몸체 이동은 VelocityControl이 하고 다리는 추진에 기여하지 않는다. `/cmd_vel` 속도(`|v| + turn_weight·|w|`)에 비례한 트롯 사인파를 50 Hz로 발행 → `model.sdf`의 `JointPositionController` 4개(대각 쌍 A=FL·RR, B=FR·RL × thigh/calf)가 추종. hip 관절은 스프링에 둠. 토픽 `/leg_animation/{thigh,calf}_{a,b}`(Float64). 끄기: 런치 인자 `leg_animation:=false`.
@@ -288,7 +323,7 @@ MPC 스모크 1회(2026-11-27, 코스 배치·지속시간 확인용, Unity 끔,
 ```bash
 python -m pytest test/ -q -p no:launch_testing -p no:launch_ros
 python3 scripts/patrol_metrics.py --world corridor   # full_system 떠 있는 상태에서 한 바퀴 측정
-python3 scripts/patrol_metrics.py --world unity_plant --timeout 3600   # 경사로 순찰(traversability:=true) — falls·off_ramp(경사로 폭 밖 /odom 샘플)도 출력
+python3 scripts/patrol_metrics.py --world unity_plant --timeout 3600   # 경사로 순찰(traversability:=true) — falls·off_ramp(경사로 폭 밖 /odom 샘플)·lap_sim_s(시뮬 시간, RTF 무관)·max_tilt_deg(/imu)도 출력
 python3 scripts/trot_metrics.py --world corridor --expect-v 0.3 --expect-w 0   # legged.launch.py에 /cmd_vel 걸린 상태에서 추종 측정(인자 없으면 제자리 trot 기준)
 python3 scripts/walk_metrics.py --world corridor --log log/walk_<태그>.log --cmd 0.3 0 15   # walk.launch.py 떠 있는 상태에서 (v,w) 추종(--replay F.csv [--replay-window S D], --slope DEG LEN, --course stairs|pipes|plate [N])
 ```

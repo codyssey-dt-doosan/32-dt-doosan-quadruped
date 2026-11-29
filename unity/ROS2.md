@@ -84,6 +84,7 @@ Gazebo(헤드리스)·`full_system`·네이티브 브리지(`ws://127.0.0.1:9090
 - 이 구성은 순찰만 돌린다(`inspection:=false gas_safety:=false`). Unity 카메라·열화상은 대시보드 영상으로만 가고 ROS 점검 노드로는 들어가지 않는다.
 - **경사로 통과(⑤-2)**: 스크립트는 `WORLD=unity_plant`에서 elevation_map `traversability`를 켠다(`/elevation_map` 값이 높이 대신 막힘 표시, 끄려면 `TRAV=false`). legged + mpc 1랩 3/3 완주(헤드리스 2회 515.6·539.1 s·경사로 이탈 0, Unity Play 동시 1회 sim 370 s·RTF 0.25·막힘 0, 전도 0, 2026-11-27). 웨이포인트 바로 뒤에 벽·기계가 있는 곳(Return_Aisle·Gas_Leak_Approach)에서는 도착 직전 한 프레임 '경로 막힘'이 난다 — 헤딩 스캔 1.5 m가 웨이포인트 너머 벽을 본다. velocity 모드는 경사 뒤 몸체 pitch가 굳어 떠오르므로 경사로 주행에 맞지 않는다.
 - 한 머신에서 Unity HDRP Play를 같이 돌리면 Gazebo RTF가 0.70~0.85에서 0.1 안팎으로 떨어진다(MacBook Air, Unity CPU 약 160%). walk 모드는 이 부하에서 RTF 0.5 기동 중 전도, RTF 0.25에서는 서서 걸었다.
+- **Unity CLI 측정(Play 버튼 없이)**: Editor를 닫은 상태에서 `<Unity 실행 파일> -projectPath <Unity 프로젝트> -executeMethod DoosanGazeboMirrorSetup.RunCli -logFile <로그>`. 미러 씬을 열어 30 fps로 Play하고, 2 s마다 `Logs/GazeboMirrorRun.json`(connected·받은 odom 수·fps·위치)을 쓴다. 프로젝트 `Logs/GazeboMirrorStop` 파일을 만들면 정지 파일을 지우고 종료한다(odom을 받았으면 exit 0, 못 받았으면 2). 30 fps 제한 덕분에 같은 맥에서 Gazebo RTF가 약 0.11 → 0.21로 오른다. 미러 스택에 붙는 측정 노드는 `fall_env.sh` 대신 `CYCLONEDDS_URI` 없이 `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`로 띄우고, DDS 설정을 바꾼 뒤엔 `ros2 daemon stop`(남은 데몬이면 `ros2 param`이 Node not found).
 
 ### Docker (2대 분리 시연·팀원 재현성)
 
