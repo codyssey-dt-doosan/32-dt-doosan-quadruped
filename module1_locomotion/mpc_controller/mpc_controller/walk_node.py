@@ -27,7 +27,7 @@ from mpc_controller.body_estimate import FootMemory, StepHistory, com_target, es
 from mpc_controller.fall_link import SelfRelease, fall_resume, yields
 from mpc_controller.gait import Gait, auto_flags, auto_mode, debounce_off, raibert, slope_signal, swing_foot, swing_s
 from mpc_controller.joint_servo import pack_cmd
-from mpc_controller.foothold import FOOT, NEAR, CellMap, select_foothold, swing_lift
+from mpc_controller.foothold import FOOT, NEAR, PLANE_XY, CellMap, plane_stats, select_foothold, slope_bypass, swing_lift
 from mpc_controller.leg_kinematics import HIP, HIP_Y, LIMITS, Q_NOM, R_MAX, SIDE, contact_jacobian, foot_pos, ik_clamped, reach, reach_excess, set_calf_min
 from mpc_controller.legged_model import JOINTS, LEGS, SLOPE_ENTRY, contact_ros_topic, course_height
 from mpc_controller.srb_mpc import G, Q_DEFAULT, SrbMpc, reference, state
@@ -220,7 +220,9 @@ class WalkNode(Node):
         self.fh_sel = [None] * 4  # 발별 고른 착지점 (odom x, y, 코스 높이, lift) — 지지 들어가면 None
         self.fh_dz = self.fh_dz_tgt = 0.0
         self.fh_dbg = (0.0, 0.0, 0.0)
-        self.fh_stats = {"shift": deque(maxlen=400), "lift": 0.0, "n": 0, "d": [], "apex_miss": 0}
+        self.fh_bypass = False  # gait_mode:=auto 연속 경사면 → 발 디딤 우회(블라인드), 히스테리시스
+        self.fh_slope_on = False  # 우회용 지형 경사 판정 — gait_slope_dir과 무관하게 any 신호(법선·|pitch|) 히스테리시스
+        self.fh_stats = {"shift": deque(maxlen=400), "lift": 0.0, "n": 0, "d": [], "apex_miss": 0, "bypass": 0, "ticks": 0}
         self.mpc = SrbMpc(self.p["mass"], self.p["inertia"], self.p["horizon"], self.p["mpc_dt"], self.p["q_weights"], self.p["alpha"], self.p["mu"], self.p["f_min"], self.p["f_max"])
         if self.p["gait_mode"] not in ("trot", "crawl", "auto"):
             raise ValueError(f"gait_mode는 trot|crawl|auto: {self.p['gait_mode']}")
@@ -331,6 +333,7 @@ class WalkNode(Node):
         self.h_prev = self.h_tgt_prev = self.land_tgt = None
         self.fh_sel = [None] * 4  # 발 디딤: 전도 전 고른 착지점·몸체 높이 보정을 버림(재개 자세와 안 맞음)
         self.fh_dz = self.fh_dz_tgt = 0.0
+        self.fh_bypass = self.fh_slope_on = False
         self.mode, self.fall_seen, self.yielding = "run", False, False
         self.t0 = self._now() - STANDUP_S
         self.release.reset()
@@ -535,6 +538,9 @@ class WalkNode(Node):
             if abs(want_v) > 1e-3:
                 self.v_sign = math.copysign(1.0, want_v)
             slope = slope_signal(self.p["gait_slope_dir"], self.n_f, self.pitch_f, self.v_sign)
+            # 발 디딤 우회는 지형 성질 — down이어도 오르막 연속 경사면에서 켜지게 any 신호로 따로(any면 slope_on과 같음)
+            self.fh_slope_on = auto_flags(self.fh_slope_on, False, slope_signal("any", self.n_f, self.pitch_f, self.v_sign), 0.0, 0.0,
+                                          self.p["gait_slope_enter_deg"], self.p["gait_slope_exit_deg"])[0]
             raw_on, self.slow_on = auto_flags(
                 self.slope_on, self.slow_on, slope, want_v, want_w,
                 self.p["gait_slope_enter_deg"], self.p["gait_slope_exit_deg"], self.p["gait_slow_enter"], self.p["gait_slow_exit"],
@@ -667,6 +673,11 @@ class WalkNode(Node):
                         h_feet = h_course(p_mem[:, :2])
                         known = np.isfinite(h_feet)
                         fr = fr if known.any() else None
+                    if fr is not None and self.p["gait_mode"] == "auto":  # 연속 경사면이면 블라인드(지형 평면 투영 + crawl)에 맡김
+                        self.fh_bypass = slope_bypass(self.fh_bypass, self.fh_slope_on, plane_stats(PLANE_XY, h_course(PLANE_XY)))
+                        self.fh_stats["ticks"] += 1
+                        self.fh_stats["bypass"] += int(self.fh_bypass)
+                        fr = None if self.fh_bypass else fr
                     if fr is not None:
                         e = float((p_mem[known, 2] - h_feet[known]).mean())
                         fill = float(h_feet[known].mean())
@@ -808,11 +819,12 @@ class WalkNode(Node):
             f" gait={self.gait.mode} gait_sw={self.gait.switches}"
             + (f" fh={np.median(self.fh_stats['shift'] or [0]) * 1000:.0f}/{self.fh_stats['lift'] * 1000:.0f}/{self.fh_dz * 1000:+.0f}"
                f" fh_z={'/'.join(f'{v * 1000:.0f}' for v in self.fh_dbg)}"
-               f" fh_d={self._fh_diag()} apex_miss={self.fh_stats['apex_miss']}"
+               f" fh_d={self._fh_diag()} apex_miss={self.fh_stats['apex_miss']} fh_byp={self.fh_stats['bypass'] / max(1, self.fh_stats['ticks']):.2f}"
                if self.fh_on else "")  # 선택 이동 중앙값 mm / lift 최대 mm / 몸체 보정 mm, fh_z = 앵커 / hip 밑 지형(G) / 발 기억 평균(G) mm
         )
         self.fh_stats["lift"] = 0.0
         self.fh_stats["d"] = []
+        self.fh_stats["bypass"] = self.fh_stats["ticks"] = 0
         self.stats["v_est_max"] = 0.0
         self.jlat_all = []
 

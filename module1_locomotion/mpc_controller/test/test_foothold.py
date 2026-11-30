@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 import mpc_controller.leg_kinematics as K
-from mpc_controller.foothold import CellMap, lift_need, select_foothold, swing_lift
+from mpc_controller.foothold import PLANE_XY, CellMap, lift_need, plane_stats, select_foothold, slope_bypass, swing_lift
 from mpc_controller.legged_model import PIPE_LEAD, STAIR_TREAD, course_height, make_legged_model, stairs_len
 
 REPO = Path(__file__).resolve().parents[3]
@@ -336,3 +336,49 @@ def test_select_fallback_z_clipped_to_observed_ground():
     inf = lambda xy, z: math.inf  # noqa: E731  IK 불가 = 무한
     xy, _ = select_foothold(np.array([0.48, 0.0]), FLAT, lambda xy, z: False, fallback_z=0.0, excess=inf, z_hi=0.065)
     assert xy == pytest.approx([0.48, 0.0])
+
+
+# ---- 연속 경사면 우회(gait_mode:=auto + foothold) ----
+X = PLANE_XY[:, 0]
+
+
+def _stairs(phase, sign=1.0):
+    return sign * 0.05 * np.floor((X - phase) / STAIR_TREAD)
+
+
+def test_slope_bypass_on_uniform_15deg_with_cell_noise():
+    z = math.tan(math.radians(15)) * X + np.random.default_rng(0).uniform(-0.004, 0.004, len(X))
+    st = plane_stats(PLANE_XY, z)
+    assert st[0] == pytest.approx(15.0, abs=0.3) and st[1] < 0.0075
+    assert slope_bypass(False, True, st)
+    assert not slope_bypass(False, False, st)  # auto 경사 판정이 꺼져 있으면 우회 안 함
+
+
+@pytest.mark.parametrize("phase", np.linspace(0.0, STAIR_TREAD, 13))
+def test_slope_bypass_off_on_stairs_up_any_phase(phase):
+    st = plane_stats(PLANE_XY, _stairs(phase))
+    assert st[1] > 0.0115  # 이론 0.05/√12 ≈ 1.44 cm, 창 위상별 1.34~1.48 cm
+    assert not slope_bypass(True, True, st)  # 이미 켜져 있어도 이탈 문턱 위
+
+
+@pytest.mark.parametrize("phase", (0.0, 0.1, 0.2))
+def test_slope_bypass_off_on_stairs_down_shadow(phase):
+    z = _stairs(phase, -1.0)
+    z[X > 0.10] = np.nan  # 내림 그림자: 앞 단 미관측, 뒤 높은 단만
+    assert not slope_bypass(True, True, plane_stats(PLANE_XY, z))
+
+
+def test_slope_bypass_off_when_one_tread_observed():
+    z = np.where((X > -0.05) & (X < 0.22), 0.10, np.nan)  # 한 디딤면만 — 잔차 0이지만 평면 경사 0°·x 폭 부족
+    st = plane_stats(PLANE_XY, z)
+    assert st[0] == pytest.approx(0.0) and st[1] == pytest.approx(0.0)
+    assert not slope_bypass(False, True, st)
+    tilted = np.where((X > -0.05) & (X < 0.22), 0.3 * X, np.nan)  # 폭이 모자라면 기울어도 근거 부족
+    assert not slope_bypass(False, True, plane_stats(PLANE_XY, tilted))
+
+
+def test_slope_bypass_hysteresis():
+    st = (10.0, 0.009, 400, 0.8)  # RMS 진입 0.0075 < 0.009 < 이탈 0.0115
+    assert not slope_bypass(False, True, st) and slope_bypass(True, True, st)
+    assert not slope_bypass(True, True, (3.0, 0.002, 400, 0.8))  # 경사 < 이탈 3.5°
+    assert not slope_bypass(True, True, None)

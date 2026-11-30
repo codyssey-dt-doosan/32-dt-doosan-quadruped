@@ -156,3 +156,32 @@ class CellMap:
         z = np.full(len(ij), np.nan)
         z[ok] = self.g[ij[ok, 1], ij[ok, 0]]
         return z
+
+
+# 연속 경사 판정 창(G: 몸체 원점·yaw 정렬): x −0.30~+0.50, y ±0.20 — 4발(hip ±0.19)과 다음 착지 앞, 계단 디딤면 0.30보다 넓게
+PLANE_XY = np.stack(np.meshgrid(np.arange(-0.30, 0.50 + 1e-9, 0.025), np.arange(-0.20, 0.20 + 1e-9, 0.025)), axis=-1).reshape(-1, 2)
+
+
+def plane_stats(xy, z):
+    """관측 셀(z 유한)에 평면 z = a·x + b·y + c 최소제곱 → (경사 °, RMS 잔차 m, 관측 수, 관측 x 폭 m), 3개 미만이면 None."""
+    ok = np.isfinite(z)
+    if ok.sum() < 3:
+        return None
+    A = np.column_stack([np.asarray(xy, float)[ok], np.ones(int(ok.sum()))])
+    coef, *_ = np.linalg.lstsq(A, z[ok], rcond=None)
+    r = z[ok] - A @ coef
+    return math.degrees(math.atan(math.hypot(coef[0], coef[1]))), float(np.sqrt(np.mean(r**2))), int(ok.sum()), float(np.ptp(A[:, 0]))
+
+
+def slope_bypass(on: bool, slope_on: bool, stats, *, rms_enter: float = 0.0075, rms_exit: float = 0.0115, tilt_enter: float = 5.0,
+                 tilt_exit: float = 3.5, n_min: int = 150, span_min: float = 0.45) -> bool:
+    """연속 경사면이면 발 디딤을 우회(블라인드)할지 — 히스테리시스. 균일 경사도 원판 높이차가 비용 불감대를 넘어 매 걸음 반응해 sat이 쌓인다.
+    auto 경사 판정(slope_on)이 꺼졌거나 지도 근거가 모자라면(관측 < n_min, x 폭 < span_min — 내림 그림자로 한 디딤면만 찍힘) 끔.
+    켜기: 평면 경사 ≥ tilt_enter·RMS ≤ rms_enter, 유지: 경사 ≥ tilt_exit·RMS ≤ rms_exit. 계단 0.05/0.30의 이론 RMS 0.05/√12 ≈ 1.44 cm,
+    한 디딤면만 찍히면 평면 경사 ≈ 0°라 둘 다 우회 안 됨."""
+    if not slope_on or stats is None:
+        return False
+    tilt, rms, n, span = stats
+    if n < n_min or span < span_min:
+        return False
+    return tilt >= tilt_exit and rms <= rms_exit if on else tilt >= tilt_enter and rms <= rms_enter
