@@ -326,6 +326,8 @@ class WalkNode(Node):
         self.tau_ff, self.q_sw, self.stance = np.zeros(12), Q_NOM12.copy(), np.ones(4, bool)
         self.h_ref = self.p["height"]
         self.h_prev = self.h_tgt_prev = self.land_tgt = None
+        self.fh_sel = [None] * 4  # 발 디딤: 전도 전 고른 착지점·몸체 높이 보정을 버림(재개 자세와 안 맞음)
+        self.fh_dz = self.fh_dz_tgt = 0.0
         self.mode, self.fall_seen, self.yielding = "run", False, False
         self.t0 = self._now() - STANDUP_S
         self.release.reset()
