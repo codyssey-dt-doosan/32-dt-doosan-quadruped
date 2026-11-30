@@ -7,6 +7,7 @@ ros2 launch simulation full_system.launch.py              # 복도
 ros2 launch simulation full_system.launch.py world:=factory
 ros2 launch simulation full_system.launch.py gui:=false
 ros2 launch simulation full_system.launch.py locomotion:=legged   # 다리 구동 trot(도훈, C안 옵트인). 기본은 velocity(현행)
+ros2 launch simulation full_system.launch.py locomotion:=walk real_time_factor:=0.5   # 지평 MPC 보행 + 발 디딤·Trot/Crawl·관절 기립(도훈, 모듈1 5기능 통합 옵트인)
 ros2 launch simulation full_system.launch.py world:=unity_plant locomotion:=legged traversability:=true inspection:=false gas_safety:=false   # Unity 발전소 배치(경사로 통과 판정 켬)
 ```
 

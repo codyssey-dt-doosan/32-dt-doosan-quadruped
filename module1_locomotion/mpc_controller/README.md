@@ -339,6 +339,36 @@ ros2 launch mpc_controller walk.launch.py gait_mode:=auto foothold:=true fall_re
 - 평지 FAIL은 평지 기준 기울기 < 3°를 3.1~3.4°로 넘은 것이다. 발 디딤 지도가 처음 켜지는 x ≈ 1.15 m의 과도 응답으로, 발 디딤을 켠 모든 회차에 공통이다. 평탄면 전체 우회는 조건 5개 대비 실익이 작고 내림 모서리 여유가 5 cm뿐이라 보류했다.
 - 설계·분석: [docs/superpowers/specs/2026-11-30-module1-integration-design.md](../../docs/superpowers/specs/2026-11-30-module1-integration-design.md). 원본 로그는 `log/integ/`(개인)에 있다.
 
+### full_system 통합 (2단계, `locomotion:=walk`)
+
+```bash
+ros2 launch simulation full_system.launch.py locomotion:=walk real_time_factor:=0.5 inspection:=false gas_safety:=false   # 순찰 스택을 실제 다리 보행으로
+```
+
+- **구성**: 다리 스택은 위 통합 구성 그대로 `walk.launch.py`를 포함한다. 변환 모델, 일시정지 기동 gz(walk_node가 재개), 브리지 2개, walk_node, joint_servo가 여기서 뜬다. full_system은 자체 gz·브리지를 띄우지 않고 robot_state_publisher와 모듈만 띄운다.
+- **역할 분담**:
+  - 경사는 walk_node auto가 맡는다(crawl 전환과 crawl 상한 0.2 m/s).
+  - 플래너 `speed_schedule`은 walk 모드에서 켜짐으로 고정한다. `slope_cap:=false`로 경사 감속만 끄고, 회전·근접 감속은 v_slow 0.3 m/s로 둔다(v_max 0.5).
+  - 플래너의 v=0 제자리 회전 후보가 평지 저속 crawl을 켜지 않게 `gait_slow_enter:=0.0`으로 저속 판정을 끈다. 평지 저속 crawl은 이득이 없었다(편차 4).
+  - elevation_map 노드 하나가 내비 `/elevation_map`과 `/foothold_map`을 같이 낸다(`foothold_map:=true`, walk.launch `fh_node:=false`).
+  - fall_recovery는 `mode:=joint`다.
+- **실측**: corridor 순찰 한 바퀴, 네이티브 RTF 0.5, 3회 모두 완주했다.
+
+  | 회차 | 완주(sim) | 전도 | 장애물 최소 거리 | 최대 기울기 | 경로 막힘 |
+  |---|---|---|---|---|---|
+  | r1 | 202.0 s | 0 | 0.15 m | 2.7° | 8 |
+  | r2 | 195.0 s | 0 | 0.17 m | 2.6° | 0 |
+  | r3 | 184.5 s | 0 | 0.37 m | 7.1° | 0 |
+
+  - 비교 기준: velocity 162~177 s, legged(운동학 trot) 195.0 s.
+  - gait 전환 0, 오류 0. 측방 재조정은 r3 회전 중 2회(|vy| 0.25).
+  - 플래너 속도 상한은 회전·근접에서만 걸렸다(경사 0%).
+- **주의**:
+  - unity_plant 경사로는 `traversability:=true`가 있어야 지나간다. 기본 높이 지도로는 플래너가 경사로를 막힘으로 읽는다(velocity도 같다).
+  - walk 모드에서는 `speed_schedule:=false`가 무시된다(켜짐 고정).
+  - `real_time_factor`는 walk 모드에서만 적용된다.
+  - 모듈 2·3을 켠 전체 통합(로드맵 8)은 팀원 브랜치 병합 뒤다.
+
 ## RL 보행 (보너스 #8, `walk.launch.py controller:=rl`, 옵트인)
 
 Genesis에서 PPO로 학습한 평지 정책(`policies/flat_v3.npz`)을 `walk_node` 대신 `rl_node`가 돌린다. 기본 `controller:=mpc`는 불변이고, 자산 변환·브리지·`joint_servo`는 MPC 보행과 공유한다.

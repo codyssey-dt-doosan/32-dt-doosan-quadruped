@@ -68,3 +68,16 @@
 - **A. 경사 판정 + 지도 평면성 (채택)**: 계단·파이프에서는 잔차가 커서 foothold가 유지된다.
 - **B. 경사 판정만**: 계단도 평균 9.5°라 우회가 켜진다. 계단 회귀 위험이 있다.
 - **C. 몸체 기울기만**: 경사 진입 초반에 우회가 늦게 켜진다.
+
+## 2단계 결과
+- 구현: `full_system locomotion:=walk`가 walk.launch를 포함한다(full_system 자체 gz·브리지 생략).
+  - 플래너는 `slope_cap:=false`, `speed_schedule` 켬, v_slow 0.3이다.
+  - walk_node는 `gait_slow_enter:=0.0`이다.
+  - elevation_map은 한 노드(`foothold_map:=true`)이고, walk.launch는 `fh_node:=false`다.
+  - fall_recovery는 `mode:=joint`다.
+  - 런치 배선 테스트 3개를 추가했다.
+- corridor 순찰(RTF 0.5): 3/3 완주, sim 202.0·195.0·184.5 s, 전도 0, gait 전환 0, 경사 감속 0%.
+- 검토에서 남긴 것:
+  - unity_plant 경사로는 `traversability:=true`가 있어야 지나간다.
+  - walk 모드의 `speed_schedule`은 켜짐으로 고정된다.
+  - `real_time_factor`는 walk 전용이다.

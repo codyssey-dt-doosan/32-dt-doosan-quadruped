@@ -31,7 +31,7 @@
    - 밟은 자리 높이를 기록해 착지에 쓰는 `step_anchor`는 구현했지만, 실측에서 이득 근거가 없어 기본 꺼짐이다(mpc_controller README `step_anchor`).
 3. **기본 스택의 전도 회복은 자세 리셋이다.** 기본 통합 스택(`locomotion:=velocity`)은 몸체 속도를 직접 넣는 모델이라 다리 관절 구동이 없다. 그래서 `set_pose` 리셋이 회복 수단이다. 다리 스택(`walk.launch.py`)은 옵트인 `fall_recovery:=true fall_mode:=joint`로 관절 토크 기립(RL 기립 정책)을 한다(fall_recovery README).
 4. **보행 모드 전환은 다리 스택 옵트인이고, 기본 통합 스택에는 아직 없다.**
-   - 전환은 `walk.launch.py`의 `walk_node`(`gait_mode`)에 있다. 기본 통합 스택(`locomotion:=velocity`)은 다리가 없고, `locomotion:=legged`는 운동학 trot(`gait_node`)이라 crawl이 없다. `walk.launch.py`에서 발 디딤·전환·관절 기립을 함께 켜는 통합(1단계)은 끝났다(mpc_controller README "모듈1 5기능 통합"). `full_system`에 `walk_node`를 붙이는 2단계는 진행 중이다.
+   - 전환은 `walk.launch.py`의 `walk_node`(`gait_mode`)에 있다. 기본 통합 스택(`locomotion:=velocity`)은 다리가 없고, `locomotion:=legged`는 운동학 trot(`gait_node`)이라 crawl이 없다. `walk.launch.py`에서 발 디딤·전환·관절 기립을 함께 켜는 통합(1단계)은 끝났다(mpc_controller README "모듈1 5기능 통합"). 2단계로 `full_system locomotion:=walk`가 이 구성을 순찰 스택에 붙인다(corridor 순찰 3/3 완주, 전도 0). 기본값은 여전히 `velocity`다.
    - 평지 저속(0.12 m/s)에서 crawl은 trot보다 안정적이지 않았다(기울기 0.73 vs 0.43°, 둘 다 토크 포화 ≈ 0) — MPC가 trot 2발 지지를 충분히 잡는다. crawl이 이득인 곳은 경사 내리막 과속 억제다. 평지 순찰 감속은 그대로 위층 `speed_schedule`이 맡는다.
    - `gait_slope_dir:=down`도 20° 내리막 v_max 기준(0.4)을 3회 중 1회(0.426) 넘는다 — 꼭대기에서 trot 0.3 m/s로 들어가 crawl 상한까지 줄이는 0.3 s 램프 동안 가속한 것으로 본다(위치별 속도는 미측정). crawl 상한을 0.25·0.30으로 올리면 6/6 전도(내리막 → 평지 전이)라 상한은 0.20이다.
    - 실측은 Docker(Linux VM, RTF 0.5)라 macOS 네이티브 표와 직접 비교하지 않는다. 같은 컨테이너의 trot 기준선과만 비교했다.
