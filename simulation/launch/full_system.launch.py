@@ -32,6 +32,7 @@ def _launch_setup(context, *args, **kwargs):
     speed_schedule = LaunchConfiguration("speed_schedule").perform(context)
     inspection = LaunchConfiguration("inspection").perform(context).lower() == "true"
     gas_safety = LaunchConfiguration("gas_safety").perform(context).lower() == "true"
+    rtf = LaunchConfiguration("real_time_factor").perform(context)
 
     sim_share = get_package_share_directory("simulation")
     world_file = os.path.join(sim_share, "worlds", f"{world}.sdf")
@@ -42,6 +43,8 @@ def _launch_setup(context, *args, **kwargs):
     # 다리 구동 go2(C안, 옵트인): go2 모델·월드를 변환한 임시본으로 바꾸고 관절 명령 브리지를 하나 더 띄운다.
     # 기본(velocity)은 아래를 전혀 타지 않는다 — mpc_controller import도 이 분기 안에서만.
     legged_bridge = []
+    walk_stack = []
+    module_extra = {}  # 패키지별로 더 넘길 런치 인자
     if locomotion == "legged":
         from mpc_controller.legged_model import write_legged_assets
 
@@ -56,8 +59,28 @@ def _launch_setup(context, *args, **kwargs):
                 output="screen",
             )
         ]
+    elif locomotion == "walk":
+        # 지평 MPC 보행(옵트인): 다리 스택은 walk.launch 그대로 — 변환 모델·일시정지 기동 gz(walk_node가 재개)·브리지 2개·walk_node·joint_servo.
+        # full_system은 gz·브리지를 띄우지 않는다. 모듈1 5기능 통합 구성(auto gait·라이다 발 디딤·관절 기립)이고, 경사는 walk_node auto가 맡는다:
+        # 플래너 speed_schedule은 경사 감속을 끄고 회전·근접만(v_slow 0.3), 플래너 v=0 회전 후보가 저속 crawl을 켜지 않게 gait_slow_enter 0.
+        # elevation_map 노드 하나가 내비 /elevation_map과 /foothold_map을 같이 낸다(walk.launch fh_node:=false).
+        walk_stack = [
+            IncludeLaunchDescription(
+                PythonLaunchDescriptionSource(os.path.join(get_package_share_directory("mpc_controller"), "launch", "walk.launch.py")),
+                launch_arguments={
+                    "world": world, "gui": "true" if gui else "false", "real_time_factor": rtf,
+                    "gait_mode": "auto", "foothold": "true", "gait_slow_enter": "0.0",
+                    "fall_mode": "joint", "fall_recovery": "false", "fh_node": "false",
+                }.items(),
+            )
+        ]
+        module_extra = {
+            "elevation_map": {"foothold_map": "true"},
+            "mpc_controller": {"speed_schedule": "true", "v_slow": "0.3", "slope_cap": "false"},
+            "fall_recovery": {"mode": "joint"},
+        }
     elif locomotion != "velocity":
-        raise ValueError(f"locomotion은 velocity | legged (받은 값: {locomotion})")
+        raise ValueError(f"locomotion은 velocity | legged | walk (받은 값: {locomotion})")
 
     # macOS는 서버+GUI 한 프로세스(gz sim world.sdf)를 지원하지 않음 → 서버(-s)와 GUI(-g)를 따로 띄운다
     split_gui = gui and sys.platform == "darwin"
@@ -106,25 +129,28 @@ def _launch_setup(context, *args, **kwargs):
             ("source_seeking", "source_seeking.launch.py"),
             ("return_to_home", "return_to_home.launch.py"),
         ]
+    module_args = {
+        "world": world,
+        "planner": planner,
+        "map_resolution": map_resolution,
+        "map_size": map_size,
+        "leg_animation": leg_animation,
+        "locomotion": locomotion,
+        "traversability": traversability,
+        "v_max": v_max,
+        "speed_schedule": speed_schedule,
+    }
     module_launches = [
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
                 PathJoinSubstitution([FindPackageShare(pkg), "launch", launch_file])
             ),
-            launch_arguments={
-                "world": world,
-                "planner": planner,
-                "map_resolution": map_resolution,
-                "map_size": map_size,
-                "leg_animation": leg_animation,
-                "locomotion": locomotion,
-                "traversability": traversability,
-                "v_max": v_max,
-                "speed_schedule": speed_schedule,
-            }.items(),
+            launch_arguments={**module_args, **module_extra.get(pkg, {})}.items(),
         )
         for pkg, launch_file in modules
     ]
+    if walk_stack:  # gz·브리지·모델 경로는 walk.launch가
+        return [*walk_stack, robot_state_publisher, *module_launches]
 
     return [
         SetEnvironmentVariable("GZ_SIM_RESOURCE_PATH", models_path),
@@ -175,7 +201,12 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument(
                 "locomotion",
                 default_value="velocity",
-                description="구동 방식: velocity(몸체 속도 직접, 기본) | legged(다리 구동 trot, C안)",
+                description="구동 방식: velocity(몸체 속도 직접, 기본) | legged(다리 구동 trot, C안)"
+                " | walk(지평 MPC 보행 walk_node + 발 디딤·Trot/Crawl auto·관절 기립, 모듈1 5기능 통합)",
+            ),
+            DeclareLaunchArgument(
+                "real_time_factor", default_value="1.0",
+                description="locomotion:=walk만: 시뮬 실시간 비율(실측은 0.5 — 부하에 IMU·QP 지연이 덜 섞임)",
             ),
             DeclareLaunchArgument("v_max", default_value="0.5", description="mpc_controller 전진 속도 상한(m/s)"),
             DeclareLaunchArgument(

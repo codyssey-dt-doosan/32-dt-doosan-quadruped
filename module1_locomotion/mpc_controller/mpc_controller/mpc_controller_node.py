@@ -310,6 +310,8 @@ class MpcControllerNode(Node):
         # 상황별 속도 상한(옵트인): 경사·회전·전방 근접에서 v_slow, 평지 직진은 v_max
         self.declare_parameter("speed_schedule", False)
         self.declare_parameter("v_slow", 0.5)
+        # false면 경사 감속만 끔(회전·근접은 유지) — 다리 구동 walk_node는 auto gait가 경사를 맡는다(crawl 전환·crawl 상한 0.2 m/s)
+        self.declare_parameter("slope_cap", True)
         self.declare_parameter("slope_enter_deg", 4.0)  # 진입/해제 히스테리시스 — 평지 gait 흔들림 최대 2.2°
         self.declare_parameter("slope_exit_deg", 2.5)
         self.declare_parameter("turn_lo_deg", 15.0)  # 참조 헤딩 |h| 15→45°에서 v_max→v_slow
@@ -461,7 +463,7 @@ class MpcControllerNode(Node):
                 v_cap, reason = speed_cap(
                     v_max,
                     self.get_parameter("v_slow").value,
-                    self._on_slope,
+                    self._on_slope and self.get_parameter("slope_cap").value,
                     h,
                     front_clearance(self.grid, resolution, size, obstacle_h),
                     math.radians(self.get_parameter("turn_lo_deg").value),

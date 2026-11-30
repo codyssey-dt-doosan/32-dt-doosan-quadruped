@@ -89,7 +89,7 @@ def _launch_setup(context, *args, **kwargs):
     fh_nodes = [Node(
         package="elevation_map", executable="elevation_map_node", name="elevation_map", output="screen",
         parameters=[{"use_sim_time": True, "foothold_map": True}],
-    )] if lidar else []
+    )] if lidar and cfg("fh_node") == "true" else []
     if calf_min:
         walk_params["calf_min"] = float(calf_min)
     def parse_q_weights(name):
@@ -172,6 +172,7 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("step_anchor", default_value="false", description="밟은 자리 기록으로 스윙 착지 높이 보정 + 발 기억 경사 추종 이동(⑤-1, contact_source:=sensor에서만). 기본 false — 실측상 이득 근거 없음(2026-10-20), 실험용 옵트인"),
             DeclareLaunchArgument("foothold", default_value="false", description="발 디딤(로드맵 6): 지도(foothold_map)로 착지점·착지 z·lift·몸체 높이를 지형에 맞춤 — 계단·파이프 같은 불연속 단차용. 기본 false"),
             DeclareLaunchArgument("foothold_map", default_value="lidar", description="foothold:=true 지도: lidar(elevation_map 라이다 누적 /foothold_map, /odom 3D — 요구사항 근거) | oracle(코스 기하 정답, 비교용)"),
+            DeclareLaunchArgument("fh_node", default_value="true", description="foothold_map:=lidar일 때 /foothold_map용 elevation_map 노드를 이 런치가 띄움. false면 밖에서(full_system walk가 내비 격자와 한 노드로)"),
             DeclareLaunchArgument("calf_min", default_value="", description="calf 하한 rad(모델·IK 같이, 비우면 원본 −1.57) — 무릎 한계 대조용 옵트인"),
             DeclareLaunchArgument("real_time_factor", default_value="1.0", description="시뮬 실시간 비율(<1이면 느리게 — 머신 부하에 덜 흔들리는 실측용, walk_metrics --rtf 같이)"),
             DeclareLaunchArgument("q_weights", default_value="", description="13개 쉼표 구분(rpy3 p3 ω3 v3 g), 비우면 기본"),
