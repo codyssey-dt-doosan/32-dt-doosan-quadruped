@@ -67,7 +67,7 @@ def _walk_fake(**kw):
                         p={"stride_hz": 2.0, "duty": 0.5, "crawl_hz": 1.5, "crawl_duty": 0.75, "gait_mode": "trot", "height": 0.30}, memory="old", history="old", n_f=np.ones(3),
                         vz_f=1.0, gait="old", v_cmd=0.3, w_cmd=0.2, mpc_fail_since=40.0, ik_fail_run=25, f_prev=np.ones(12),
                         tau_ff=np.ones(12), q_sw=np.zeros(12), stance=np.zeros(4, bool), h_ref=0.1, h_prev=1.0, h_tgt_prev=1.0,
-                        land_tgt=np.ones((4, 3)), joint_stamp=50.0, fh_bypass=True, fh_slope_on=True, slope_below=0.2)
+                        land_tgt=np.ones((4, 3)), joint_stamp=50.0, fh_bypass=True, fh_slope_on=True, fh_cells="old", fh_map_stamp=49.0, slope_below=0.2)
     n.__dict__.update(kw)
     n._resume = lambda reason: WalkNode._resume(n, reason)
     return n
@@ -83,7 +83,7 @@ def test_walk_resume_after_solver_hold_resets_estimates():
     assert not n.tau_ff.any() and np.allclose(n.q_sw, Q_NOM12) and n.stance.all() and n.h_ref == 0.30
     assert n.memory != "old" and n.history != "old" and n.gait != "old"
     assert n.fh_bypass is False and n.fh_sel == [None] * 4  # 연속 경사 우회 플래그도 재개 때 초기화
-    assert n.fh_slope_on is False  # 우회용 경사 판정도 리셋
+    assert n.fh_slope_on is False and n.fh_cells is None and n.fh_map_stamp is None  # 전도 중 받은 지도는 버림
     assert n.slope_below == 0.0  # 이탈 디바운스 타이머도 리셋
 
 

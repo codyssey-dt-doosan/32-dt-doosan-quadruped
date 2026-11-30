@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 import mpc_controller.leg_kinematics as K
-from mpc_controller.foothold import PLANE_XY, CellMap, lift_need, plane_stats, select_foothold, slope_bypass, swing_lift
+from mpc_controller.foothold import PLANE_XY, CellMap, anchor_residual, lift_need, plane_stats, select_foothold, slope_bypass, swing_lift
 from mpc_controller.legged_model import PIPE_LEAD, STAIR_TREAD, course_height, make_legged_model, stairs_len
 
 REPO = Path(__file__).resolve().parents[3]
@@ -382,3 +382,11 @@ def test_slope_bypass_hysteresis():
     assert not slope_bypass(False, True, st) and slope_bypass(True, True, st)
     assert not slope_bypass(True, True, (3.0, 0.002, 400, 0.8))  # 경사 < 이탈 3.5°
     assert not slope_bypass(True, True, None)
+
+
+def test_anchor_residual_is_altitude_free_and_flags_polluted_map():
+    feet_g = np.full(4, -0.336)  # 발 기억 z(몸체 원점 기준), 몸체 0.336 m 위
+    assert anchor_residual(feet_g, np.zeros(4), 0.336) == pytest.approx(0.0)
+    top = 3.0 * math.tan(math.radians(15))  # 15° 3 m 꼭대기 지면 0.80 m: e 자체는 −1.14 m지만 잔차는 0
+    assert anchor_residual(feet_g, np.full(4, top), top + 0.336) == pytest.approx(0.0)
+    assert abs(anchor_residual(feet_g, np.full(4, 1.04), 0.336)) > 0.15  # 기립 뒤 발밑 셀 +1 m 오염(i_fall90_A_r2 e −1377 mm)

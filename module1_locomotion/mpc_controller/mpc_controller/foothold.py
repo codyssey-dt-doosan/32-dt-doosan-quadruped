@@ -185,3 +185,10 @@ def slope_bypass(on: bool, slope_on: bool, stats, *, rms_enter: float = 0.0075, 
     if n < n_min or span < span_min:
         return False
     return tilt >= tilt_exit and rms <= rms_exit if on else tilt >= tilt_enter and rms <= rms_enter
+
+
+def anchor_residual(p_mem_z, h_feet, body_z: float) -> float:
+    """발 기억 지면(월드) − 지도 지면 높이 평균 m. p_mem_z는 몸체 원점 기준(G z), h_feet·body_z는 odom z.
+    앵커 e = mean(p_mem_z − h_feet)는 고도에 따라 변한다(15° 3 m 꼭대기 −1.13 m) — body_z를 더하면 고도와 무관하게 정상 ≈ 0.
+    전도·기립 중 지도 셀이 오염되면 ≈ 1 m(관절 기립 재개 실측 e −1377 mm, 몸체 z 0.34)."""
+    return float(np.mean(np.asarray(p_mem_z, float) - np.asarray(h_feet, float))) + body_z
