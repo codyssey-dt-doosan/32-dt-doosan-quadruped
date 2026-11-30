@@ -296,6 +296,49 @@ ros2 launch mpc_controller walk.launch.py foothold:=true foothold_map:=oracle st
   - `fh_lift_max` 0.10 → 0.07은 유지했다. 못 드는 높이를 쫓던 포화만 줄고, 스침에는 효과가 없다.
 - 설계(오라클 단계)·Docker 스모크는 [docs/superpowers/specs/2026-11-29-foothold-oracle-design.md](../../docs/superpowers/specs/2026-11-29-foothold-oracle-design.md).
 
+## 모듈1 5기능 통합 (`walk.launch.py`, 1단계)
+
+```bash
+ros2 launch mpc_controller walk.launch.py gait_mode:=auto foothold:=true fall_recovery:=true fall_mode:=joint   # 발 디딤·Trot/Crawl·관절 기립 RL 동시
+```
+
+발 디딤(라이다 지도), Trot·Crawl 자동 전환, 관절 기립 전도 복구를 한 실행에서 같이 켠다. 보행 중 외란과 무게중심 변화는 같은 SRB MPC가 맡는다. 같이 켜면서 드러난 충돌 다섯 가지는 아래처럼 고쳤다. 모두 기본(각 기능 끔)에서는 동작이 그대로다.
+
+- **연속 경사면에서 발 디딤 우회**(`foothold.slope_bypass`, auto일 때만): 몸체 창(x −0.30~+0.50·y ±0.20 m) 관측 셀에 평면을 맞춰 판정한다.
+  - 켜는 조건: 평면 경사 ≥ 5°, RMS ≤ 7.5 mm, 관측 ≥ 150셀, x 폭 ≥ 0.45 m. 끄는 조건: 경사 < 3.5° 또는 RMS > 11.5 mm.
+  - 우회하면 블라인드(지형 평면 투영 + crawl)로 걷는다. 게이트는 `gait_slope_dir`과 무관한 any 경사 판정이라 `down`에서도 오르막 연속 경사면에서 켜진다.
+  - 계단 0.05/0.30의 이론 RMS는 1.44 cm(창 위상별 1.34~1.48 cm)라 우회하지 않는다. 라이다 계단 캡처 60스냅샷에서 0/60이었다.
+- **경사 판정에서 롤 제외**(`gait.slope_signal`): any 신호를 `max(법선, |pitch_f|)`로 바꿨다. 옆 밀기 40 N의 롤 7.5°를 경사로 읽어 외란 중 crawl로 바뀌던 문제다(그때 법선 ≈ 0°, pitch 0.2~0.8°).
+- **crawl 이탈 0.3 s 디바운스**(`gait_slope_exit_hold_s`): 롤을 빼자 계단 crawl 중 법선이 ~10 ms 동안 3.49°로 떨어지며 crawl→trot→crawl이 생겼다. 그래서 끌 때만 0.3 s 지연한다.
+- **착지점 잠금 뒤 측방 조건부 재조정**(`walk_node._fh_lateral`):
+  - 문제: 스윙 s ≥ 0.35부터 착지점을 odom 월드에 고정한다. 밀기에서는 블라인드 Raibert보다 5~14 cm 안쪽에 착지해, 발 디딤을 켠 5/5가 전도했다(블라인드 trot은 3/3 생존).
+  - 발화 조건: 착지 시각 측방 오차 예측(`foothold.lateral_error`)이 2 cm를 넘거나 |vy|가 0.25 m/s를 넘을 때. 정상 보행의 최대는 1.6 cm·0.24 m/s다.
+  - 동작: y만 Raibert 쪽으로 틱당 ±5 mm 옮긴다. x·z·lift는 잠근 값을 유지해 계단 단 앞 후퇴와 lift를 지킨다.
+  - 가드: 관측 지형이 잠근 z와 1 cm 넘게 다르거나 착지 시각 몸체에서 닿지 못하면 그 틱은 월드 점을 유지한다.
+- **기립 뒤 지도 오염 방어**: 관절 기립 재개 직후 발밑 셀이 +1 m 근처로 오염돼, 앵커 −1377 mm에서 IK가 21틱 연속 실패하고 다시 넘어졌다. 방어는 세 겹이다.
+  - elevation_map이 전도 자세(> 45°)면 누적을 멈추고, 10° 미만으로 다시 서면 지도를 새로 만든다.
+  - `walk_node`는 `|mean(p_mem_z − h_feet) + odom_z|`가 0.15 m를 넘으면 블라인드로 간다(`fh_anchor_tol`). 이 잔차는 고도와 무관하게 정상 ≈ 0이다.
+  - `_resume`에서 지도 캐시를 비운다.
+- **판정**: 전도 시험은 `walk_metrics --since-cmd`로 판정한다. cmd 시작 뒤 sat·stale·fail·ik_fail 증가분과 창 안 hold·resume만 본다. 로그 전체로 보면 기립 비용 sat ≈ 72와 전도 hold가 들어가 걸음과 무관하게 FAIL이었다.
+
+네이티브 macOS, RTF 0.5, calf −1.57, 조건당 3회(수정 2 계단은 6회). 표는 PASS / 완주 / 전도다. 코스 회차는 crawl 상한 0.2 m/s 때문에 40 s(경사는 55 s)이고, 단독 기준선은 25 s다.
+
+| 조건 | 1차 통합 | 수정 후(롤 제외·지도 방어·판정 창) | 수정 2(+측방 재조정·디바운스·지도 이동 0.5 m) | 단독 기준선 |
+|---|---|---|---|---|
+| 평지 (0.3, 0) 15 s | 1/3 · — · 0 | 0/3 · — · 0 | 1/3 · — · 0 | foothold 3/3 |
+| 계단 0.05 | 1/3 · 3/3 · 0 | 1/3 · 1/3 · 2 | **3/6 · 6/6** · 1 | foothold 0/3 · 3/3 · 0 |
+| 파이프 0.04 | 2/3 · 3/3 · 1 | 1/3 · 3/3 · 0 | 1/3 · 3/3 · 1 | foothold 1/3 · 1/3 · 1 |
+| 경사 15° | 0/3 · 0/3(40 s) · 0 | 0/3 · **3/3**(55 s) · 0, sat 52~70 / `down` 1/3 · 2/3 · 1 | — | auto 단독 55 s 1/3 · 3/3 · 0 |
+| 밀기 40 N × 0.5 s | 0/3 · — · 3 | 0/3 · — · 3 | 1/3 · — · **0** | 블라인드 trot 1/3 · — · 0(밀기 전도), foothold 0/3 · — · 3 |
+| 짐 +3 kg | 3/3 · — · 0 | — | — | MPC 2/3 |
+| 전도 90° → 재보행 | 0/3(로그 전체 판정) | **3/3**(재보행 sat 5/4/2, 지도 경보 0) | — | — |
+
+- 밀기 수정 2의 FAIL 2회는 둘 다 밀기 기준 기울기 `tilt_all` < 10°를 넘은 것이다(10.93·12.35°). 전도는 없었다. r3는 서보가 36.9 ms 끊긴 순간 sat가 36에서 77로 뛰었다.
+- 수정 2의 전도 2회(계단 r1, 파이프 r3)는 둘 다 코스를 지난 평지에서 QP p99 23~28 ms·서보 끊김 20~52 ms와 겹쳤다. 계단 r1의 코스 구간 sat는 37이었다. OS 스케줄링 지연은 이번 범위 밖이다.
+- 측방 재조정 발화는 밀기 회차 23/24/44회, 평지·파이프 0회다. 계단 정상 회차 6회 중 2회에서 1번씩 켜졌는데 |vy| 0.26으로 문턱을 살짝 넘었다. 실측으로 검증한 0.25를 유지한다.
+- 평지 FAIL은 평지 기준 기울기 < 3°를 3.1~3.4°로 넘은 것이다. 발 디딤 지도가 처음 켜지는 x ≈ 1.15 m의 과도 응답으로, 발 디딤을 켠 모든 회차에 공통이다. 평탄면 전체 우회는 조건 5개 대비 실익이 작고 내림 모서리 여유가 5 cm뿐이라 보류했다.
+- 설계·분석: [docs/superpowers/specs/2026-11-30-module1-integration-design.md](../../docs/superpowers/specs/2026-11-30-module1-integration-design.md). 원본 로그는 `log/integ/`(개인)에 있다.
+
 ## RL 보행 (보너스 #8, `walk.launch.py controller:=rl`, 옵트인)
 
 Genesis에서 PPO로 학습한 평지 정책(`policies/flat_v3.npz`)을 `walk_node` 대신 `rl_node`가 돌린다. 기본 `controller:=mpc`는 불변이고, 자산 변환·브리지·`joint_servo`는 MPC 보행과 공유한다.
