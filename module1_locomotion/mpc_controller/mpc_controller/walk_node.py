@@ -344,13 +344,15 @@ class WalkNode(Node):
         self.fh_bypass = self.fh_slope_on = False
         self.fh_cells, self.fh_map_stamp = None, None  # 전도·기립 중 받은 지도는 버리고 새 /foothold_map부터(그때까지 블라인드)
         self.mode, self.fall_seen, self.yielding = "run", False, False
+        self.dbg.clear()  # 다음 hold 덤프에 이전 사건 프레임이 섞이지 않게
         self.t0 = self._now() - STANDUP_S
         self.release.reset()
         self.get_logger().info(f"resume: {reason}, tilt={self.tilt_deg:.1f}")
 
     def _hold_tick(self, now: float, joint_age: float) -> None:
-        """fall_mode:=joint, 기울기 hold인데 fall_recovery가 전도로 보지 않았으면 스스로 돌아왔을 때 재개(IMU 콜백 안이라 IMU는 신선)."""
-        if self.fall_mode != "joint" or self.fall_seen or self.hold_cause != "tilt":
+        """fall_mode:=joint, 기울기·센서 끊김 hold인데 fall_recovery가 전도로 보지 않았으면 스스로 돌아왔을 때 재개(IMU 콜백 안이라 IMU는 신선).
+        센서 hold는 선 채로 걸리면 fall_recovery가 돌지 않아 여기서 풀지 않으면 영구 정지한다."""
+        if self.fall_mode != "joint" or self.fall_seen or self.hold_cause not in ("tilt", "sensor"):
             return
         fresh = walk_hold_cause(0.0, 0.0, 0.0, joint_age, 0) is None
         if self.release.update(now, self.tilt_deg, fresh):

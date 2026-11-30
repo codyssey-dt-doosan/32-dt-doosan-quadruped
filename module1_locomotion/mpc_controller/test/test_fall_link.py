@@ -43,6 +43,7 @@ def test_self_release_reset_restarts_window():
 
 
 # ---- walk_node 연동(가짜 self, rclpy.init 안 함) ----
+from collections import deque  # noqa: E402
 from types import SimpleNamespace  # noqa: E402
 
 import numpy as np  # noqa: E402
@@ -67,7 +68,7 @@ def _walk_fake(**kw):
                         p={"stride_hz": 2.0, "duty": 0.5, "crawl_hz": 1.5, "crawl_duty": 0.75, "gait_mode": "trot", "height": 0.30}, memory="old", history="old", n_f=np.ones(3),
                         vz_f=1.0, gait="old", v_cmd=0.3, w_cmd=0.2, mpc_fail_since=40.0, ik_fail_run=25, f_prev=np.ones(12),
                         tau_ff=np.ones(12), q_sw=np.zeros(12), stance=np.zeros(4, bool), h_ref=0.1, h_prev=1.0, h_tgt_prev=1.0,
-                        land_tgt=np.ones((4, 3)), joint_stamp=50.0, fh_bypass=True, fh_slope_on=True, fh_cells="old", fh_map_stamp=49.0, slope_below=0.2, fh_iy=np.ones(4), fh_trk=[True] * 4, fh_yg=[1.0] * 4)
+                        land_tgt=np.ones((4, 3)), joint_stamp=50.0, fh_bypass=True, fh_slope_on=True, fh_cells="old", fh_map_stamp=49.0, slope_below=0.2, fh_iy=np.ones(4), fh_trk=[True] * 4, fh_yg=[1.0] * 4, dbg=deque())
     n.__dict__.update(kw)
     n._resume = lambda reason: WalkNode._resume(n, reason)
     return n
@@ -103,11 +104,16 @@ def test_walk_set_pose_mode_still_resumes():
     assert n.mode == "run"
 
 
-def test_walk_self_release_only_tilt_hold():
-    n = _walk_fake(hold_cause="tilt")
-    WalkNode._hold_tick(n, 10.0, 0.0)
-    WalkNode._hold_tick(n, 10.6, 0.0)
-    assert n.mode == "run"
+def test_walk_self_release_tilt_and_sensor_hold():
+    for cause in ("tilt", "sensor"):  # sensor: 선 채로 imu_age > 0.1 s hold면 fall_recovery가 안 돌아 여기서 못 풀면 영구 정지
+        n = _walk_fake(hold_cause=cause, dbg=deque([1]))
+        WalkNode._hold_tick(n, 10.0, 0.0)
+        WalkNode._hold_tick(n, 10.6, 0.0)
+        assert n.mode == "run" and not n.dbg  # 재개 때 덤프 버퍼도 비움
+    s = _walk_fake(hold_cause="sensor")
+    WalkNode._hold_tick(s, 10.0, 0.5)  # 관절 상태가 아직 끊겨 있으면 풀지 않음
+    WalkNode._hold_tick(s, 10.6, 0.5)
+    assert s.mode == "hold"
     m = _walk_fake(hold_cause="solver")
     WalkNode._hold_tick(m, 10.0, 0.0)
     WalkNode._hold_tick(m, 10.6, 0.0)
