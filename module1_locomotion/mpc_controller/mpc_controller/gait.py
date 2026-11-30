@@ -201,3 +201,13 @@ def swing_foot(p_lift, p_land, s: float, lift: float, n, land_at: float = 0.85, 
     if s > land_at:
         p = p - push * (s - land_at) / (1.0 - land_at) * n
     return p
+
+
+def debounce_off(on_prev: bool, on_raw: bool, t_below: float, dt: float, hold_s: float) -> tuple:
+    """켜짐 → 꺼짐만 hold_s 지연: 판정(on_raw)이 hold_s 동안 계속 꺼져 있어야 끈다. 반환 (on, t_below).
+    계단 crawl 중 지형 법선이 ~10 ms 동안 이탈 문턱 3.5° 아래(3.49°)로 출렁여 crawl→trot→crawl(0.17 s)이 생기고,
+    trot 대각 스윙이 다음 단 앞면 착지와 겹쳐 전도했다(통합 재실측 j_st05 r1)."""
+    if on_raw or not on_prev:
+        return on_raw, 0.0
+    t_below += dt
+    return t_below < hold_s, t_below

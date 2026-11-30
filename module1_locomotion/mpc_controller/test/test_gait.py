@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from mpc_controller.gait import (
-    CRAWL_OFFSETS, Gait, OFFSETS, auto_flags, auto_mode, contact_at, crossed_boundary, crossed_half, enter_phase, raibert, slope_signal, swing_foot,
+    CRAWL_OFFSETS, Gait, OFFSETS, auto_flags, auto_mode, debounce_off, contact_at, crossed_boundary, crossed_half, enter_phase, raibert, slope_signal, swing_foot,
     swing_s,
 )
 
@@ -227,3 +227,16 @@ def test_gait_from_params_keeps_crawl_settings():
     assert g.mode == "crawl" and g.hz == 1.2 and g.duty == 0.8 and not g.active
     assert gait_from_params({**p, "gait_mode": "auto"}).mode == "trot"
     assert gait_from_params({**p, "gait_mode": "trot"}).modes["crawl"][:2] == (1.2, 0.8)
+
+
+def test_debounce_off_needs_hold_before_turning_off():
+    on, t = debounce_off(True, False, 0.0, 0.01, 0.3)  # 10 ms 출렁임 — crawl 유지
+    assert on and t == pytest.approx(0.01)
+    on, t = debounce_off(on, True, t, 0.01, 0.3)  # 다시 문턱 위 → 타이머 리셋
+    assert on and t == 0.0
+    for _ in range(29):
+        on, t = debounce_off(on, False, t, 0.01, 0.3)
+    assert on
+    on, t = debounce_off(on, False, t, 0.0101, 0.3)
+    assert not on
+    assert debounce_off(False, True, 0.0, 0.01, 0.3) == (True, 0.0)  # 켜기는 바로

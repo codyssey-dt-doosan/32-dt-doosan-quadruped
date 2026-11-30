@@ -25,7 +25,7 @@ from std_msgs.msg import Float64MultiArray, String
 from mpc_controller.balance_node import STANDUP_S, blend, gains, gz_unpause, q_startup, supervise
 from mpc_controller.body_estimate import FootMemory, StepHistory, com_target, estimate, slope_vz, terrain_frame, transport, yaw_aligned
 from mpc_controller.fall_link import SelfRelease, fall_resume, yields
-from mpc_controller.gait import Gait, auto_flags, auto_mode, raibert, slope_signal, swing_foot, swing_s
+from mpc_controller.gait import Gait, auto_flags, auto_mode, debounce_off, raibert, slope_signal, swing_foot, swing_s
 from mpc_controller.joint_servo import pack_cmd
 from mpc_controller.foothold import FOOT, NEAR, CellMap, select_foothold, swing_lift
 from mpc_controller.leg_kinematics import HIP, HIP_Y, LIMITS, Q_NOM, R_MAX, SIDE, contact_jacobian, foot_pos, ik_clamped, reach, reach_excess, set_calf_min
@@ -157,6 +157,7 @@ class WalkNode(Node):
                 ("crawl_v_max", 0.20),  # crawl 중 목표 선속도 상한(반보폭 step_max 0.08·경사 내리막 과속)
                 ("gait_slope_enter_deg", 6.0),  # 평지 보행 흔들림 2.4° 위
                 ("gait_slope_exit_deg", 3.5),
+                ("gait_slope_exit_hold_s", 0.3),  # 경사 판정이 이만큼 계속 이탈 문턱 아래여야 crawl을 끔 — 계단 위 법선 ~10 ms 출렁임으로 crawl→trot→crawl 깜빡임 방지
                 # any: 오르막·내리막 모두 crawl | down: 진행 방향 내리막만 crawl — 20° 실측에서 crawl 오르막 0.12 m/s < 기준 0.15, trot 내리막 과속
                 ("gait_slope_dir", "any"),
                 ("gait_slow_enter", 0.15),  # 원시 명령 max(|v|, 0.4|w|) m/s
@@ -229,6 +230,7 @@ class WalkNode(Node):
             raise ValueError(f"crawl_duty는 [0.75, 1) — 0.75 미만이면 2발 지지 구간이 생겨 3발 지지가 깨짐: {self.p['crawl_duty']}")
         self.gait = gait_from_params(self.p)
         self.slope_on = self.slow_on = False
+        self.slope_below = 0.0  # 경사 판정이 이탈 문턱 아래인 시간 s(gait_slope_exit_hold_s 디바운스)
         self.tilt_f = 0.0  # auto 경사 판정용 기울기 저역통과(τ 0.3 s, n_f와 같음) — hold 감시는 원시 tilt_deg
         self.pitch_f = 0.0  # gait_slope_dir:=down용 몸체 pitch 저역통과 ° (코 숙임 +)
         self.v_sign = 1.0  # 진행 방향 부호 — 명령 0이면 마지막 값 유지
@@ -320,6 +322,7 @@ class WalkNode(Node):
         self.n_f, self.vz_f = None, 0.0
         self.gait = gait_from_params(self.p)
         self.slope_on = self.slow_on = False
+        self.slope_below = 0.0
         self.tilt_f = self.pitch_f = 0.0
         self.v_cmd = self.w_cmd = 0.0
         self.mpc_fail_since, self.ik_fail_run, self.f_prev = None, 0, None
@@ -532,10 +535,11 @@ class WalkNode(Node):
             if abs(want_v) > 1e-3:
                 self.v_sign = math.copysign(1.0, want_v)
             slope = slope_signal(self.p["gait_slope_dir"], self.n_f, self.pitch_f, self.v_sign)
-            self.slope_on, self.slow_on = auto_flags(
+            raw_on, self.slow_on = auto_flags(
                 self.slope_on, self.slow_on, slope, want_v, want_w,
                 self.p["gait_slope_enter_deg"], self.p["gait_slope_exit_deg"], self.p["gait_slow_enter"], self.p["gait_slow_exit"],
             )
+            self.slope_on, self.slope_below = debounce_off(self.slope_on, raw_on, self.slope_below, dt, self.p["gait_slope_exit_hold_s"])
             self.gait.request(auto_mode(self.slope_on, self.slow_on))
         want_v = max(-self.p["v_max"], min(self.p["v_max"], want_v))
         if "crawl" in (self.gait.mode, self.gait.pending):
