@@ -34,9 +34,12 @@ def _launch_setup(context, *args, **kwargs):
     if cfg("gait_slope_dir") not in ("any", "down"):
         raise ValueError(f"gait_slope_dir는 any|down: {cfg('gait_slope_dir')!r}")
     world, gui = cfg("world"), cfg("gui").lower() == "true"
-    foothold, calf_min = cfg("foothold") == "true", cfg("calf_min")
+    foothold, calf_min, fh_map = cfg("foothold") == "true", cfg("calf_min"), cfg("foothold_map")
     if foothold and controller != "mpc":
         raise ValueError("foothold:=true는 controller:=mpc(walk_node)에서만")
+    if fh_map not in ("lidar", "oracle"):
+        raise ValueError(f"foothold_map는 lidar|oracle: {fh_map!r}")
+    lidar = foothold and fh_map == "lidar"
     sim_share = get_package_share_directory("simulation")
     world_file, legged_yaml, legged_models = write_legged_assets(
         sim_share, world, float(cfg("mu")), 0.0, 0.0, force_ctrl=True, foot_r=0.02, wrench=True,
@@ -46,6 +49,7 @@ def _launch_setup(context, *args, **kwargs):
         stairs_h=float(cfg("stairs_h")), stairs_n=int(cfg("stairs_n")), pipes_d=float(cfg("pipes_d")), pipes_n=int(cfg("pipes_n")),
         plate_mu=float(cfg("plate_mu")), calf_min=float(calf_min) if calf_min else None,
         payload_kg=float(cfg("payload_kg")), payload_xyz=parse_xyz(cfg("payload_xyz")),
+        odom_3d=lidar,
     )
     split_gui = gui and sys.platform == "darwin"
     gz_args = f"{world_file}" if gui and not split_gui else f"-s {world_file}"  # -r 없음: 일시정지 시작
@@ -80,8 +84,12 @@ def _launch_setup(context, *args, **kwargs):
             "gait_slope_enter_deg", "gait_slope_exit_deg", "gait_slow_enter", "gait_slow_exit",
         )},
     }
-    if foothold:  # 오라클 지도 = 이 런치가 만든 코스 기하
-        walk_params.update(foothold=True, stairs_h=float(cfg("stairs_h")), stairs_n=int(cfg("stairs_n")), pipes_d=float(cfg("pipes_d")), pipes_n=int(cfg("pipes_n")))
+    if foothold:  # 오라클 지도 = 이 런치가 만든 코스 기하, 라이다 = elevation_map /foothold_map
+        walk_params.update(foothold=True, fh_map=fh_map, stairs_h=float(cfg("stairs_h")), stairs_n=int(cfg("stairs_n")), pipes_d=float(cfg("pipes_d")), pipes_n=int(cfg("pipes_n")))
+    fh_nodes = [Node(
+        package="elevation_map", executable="elevation_map_node", name="elevation_map", output="screen",
+        parameters=[{"use_sim_time": True, "foothold_map": True}],
+    )] if lidar else []
     if calf_min:
         walk_params["calf_min"] = float(calf_min)
     def parse_q_weights(name):
@@ -120,7 +128,7 @@ def _launch_setup(context, *args, **kwargs):
         )]
     servo = Node(package="mpc_controller", executable="joint_servo", name="joint_servo", output="screen", parameters=[{"use_sim_time": True}])
     resource_path = os.pathsep.join([legged_models, os.path.join(sim_share, "models")])
-    return [SetEnvironmentVariable("GZ_SIM_RESOURCE_PATH", resource_path), gz_sim, *gz_gui, *bridges, walk, servo, *fall]
+    return [SetEnvironmentVariable("GZ_SIM_RESOURCE_PATH", resource_path), gz_sim, *gz_gui, *bridges, walk, servo, *fall, *fh_nodes]
 
 
 def generate_launch_description() -> LaunchDescription:
@@ -162,7 +170,8 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("contact_sensors", default_value="false", description="발 contact 센서만 추가(계측: status td_ms 착지 지연·scuff), 판정은 contact_source"),
             DeclareLaunchArgument("swing_knee_min", default_value="0.7", description="스윙 목표 무릎 최소 굽힘 rad(펴진 다리 착지 방지, 0이면 완전히 펼 수 있음)"),
             DeclareLaunchArgument("step_anchor", default_value="false", description="밟은 자리 기록으로 스윙 착지 높이 보정 + 발 기억 경사 추종 이동(⑤-1, contact_source:=sensor에서만). 기본 false — 실측상 이득 근거 없음(2026-10-20), 실험용 옵트인"),
-            DeclareLaunchArgument("foothold", default_value="false", description="발 디딤(로드맵 6 오라클): 코스 기하 지도로 착지점·착지 z·lift·몸체 높이를 지형에 맞춤. 기본 false"),
+            DeclareLaunchArgument("foothold", default_value="false", description="발 디딤(로드맵 6): 지도(foothold_map)로 착지점·착지 z·lift·몸체 높이를 지형에 맞춤 — 계단·파이프 같은 불연속 단차용. 기본 false"),
+            DeclareLaunchArgument("foothold_map", default_value="lidar", description="foothold:=true 지도: lidar(elevation_map 라이다 누적 /foothold_map, /odom 3D — 요구사항 근거) | oracle(코스 기하 정답, 비교용)"),
             DeclareLaunchArgument("calf_min", default_value="", description="calf 하한 rad(모델·IK 같이, 비우면 원본 −1.57) — 무릎 한계 대조용 옵트인"),
             DeclareLaunchArgument("real_time_factor", default_value="1.0", description="시뮬 실시간 비율(<1이면 느리게 — 머신 부하에 덜 흔들리는 실측용, walk_metrics --rtf 같이)"),
             DeclareLaunchArgument("q_weights", default_value="", description="13개 쉼표 구분(rpy3 p3 ω3 v3 g), 비우면 기본"),

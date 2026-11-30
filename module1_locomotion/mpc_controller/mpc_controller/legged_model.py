@@ -15,6 +15,7 @@ POS_CTRL = "gz-sim-joint-position-controller-system"
 FORCE_CTRL = "gz-sim-apply-joint-force-system"
 WRENCH_SYS = "gz-sim-apply-link-wrench-system"
 CONTACT_SYS = "gz-sim-contact-system"
+ODOM_PUB = "gz-sim-odometry-publisher-system"
 RAMP_NAME = "balance_ramp"
 RAMP_SIZE, RAMP_T = 3.0, 0.1
 SPAWN_CLEARANCE = 0.4  # go2 기본 스폰 z와 같음
@@ -69,6 +70,7 @@ def make_legged_model(
     payload_kg: float = 0.0,
     payload_xyz: tuple = (0.0, 0.0, 0.0),
     calf_min: float | None = None,
+    odom_3d: bool = False,
 ) -> str:
     """VelocityControl 제거, 관절별 위치 컨트롤러 12개, 다리 마찰 복원, 관절 스프링 제거.
 
@@ -76,7 +78,8 @@ def make_legged_model(
 
     damping은 None이면 원본(1.0) 유지. 힘 제어(balance)는 0.0 — gz-sim 8.6/DART가 정지 상태에도 감쇠 토크를
     먹어(calf ≈1 N·m) τ=−Jᵀf가 30% 부족해지고 무릎이 한계까지 접힘(2026-09-22 스파이크).
-    calf_min: calf 하한 rad(원본 −1.57) — 무릎 한계 대조용 옵트인.
+    calf_min: calf 하한 rad(원본 −1.57) — 무릎 한계 대조용 옵트인. odom_3d: /odom에 z(원본 2D) — 라이다 발 디딤 지도가
+    스캔마다 몸체 높이를 알아야 계단을 오르내리며 쌓은 셀이 맞는다.
     """
     if contact and foot_r <= 0:
         raise ValueError("contact 센서는 발 구(foot_r > 0)에 단다")
@@ -87,6 +90,10 @@ def make_legged_model(
     _expect("VelocityControl 플러그인 수", 1, len(vel))
     for p in vel + [p for p in plugins if p.get("filename") == POS_CTRL]:
         model.remove(p)
+    if odom_3d:
+        odom = [p for p in plugins if p.get("filename") == ODOM_PUB]
+        _expect("OdometryPublisher 플러그인 수", 1, len(odom))
+        ET.SubElement(odom[0], "dimensions").text = "3"
 
     joints = [j for j in model.findall("joint") if j.get("type") == "revolute"]
     _expect("revolute 관절", sorted(JOINTS), sorted(j.get("name") for j in joints))
@@ -350,6 +357,7 @@ def write_legged_assets(
     payload_kg: float = 0.0,
     payload_xyz: tuple = (0.0, 0.0, 0.0),
     calf_min: float | None = None,
+    odom_3d: bool = False,
 ) -> tuple:
     """변환한 모델·월드·브리지 yaml을 임시 dir에 쓰고 (world_file, bridge_yaml, models_dir)를 돌려준다.
 
@@ -363,7 +371,7 @@ def write_legged_assets(
 
     model_sdf = make_legged_model(
         read("models", "go2", "model.sdf"), mu, p_gain, d_gain, force_ctrl=force_ctrl, foot_r=foot_r, damping=damping, contact=contact,
-        payload_kg=payload_kg, payload_xyz=payload_xyz, calf_min=calf_min,
+        payload_kg=payload_kg, payload_xyz=payload_xyz, calf_min=calf_min, odom_3d=odom_3d,
     )
     world_sdf = make_legged_world(read("worlds", f"{world}.sdf"), wrench=wrench, ramp_deg=ramp_deg, slope_deg=slope_deg, slope_len=slope_len, contact=contact,
         real_time_factor=real_time_factor, stairs_h=stairs_h, stairs_n=stairs_n, pipes_d=pipes_d, pipes_n=pipes_n, plate_mu=plate_mu,
