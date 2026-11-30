@@ -192,3 +192,10 @@ def anchor_residual(p_mem_z, h_feet, body_z: float) -> float:
     앵커 e = mean(p_mem_z − h_feet)는 고도에 따라 변한다(15° 3 m 꼭대기 −1.13 m) — body_z를 더하면 고도와 무관하게 정상 ≈ 0.
     전도·기립 중 지도 셀이 오염되면 ≈ 1 m(관절 기립 재개 실측 e −1377 mm, 몸체 z 0.34)."""
     return float(np.mean(np.asarray(p_mem_z, float) - np.asarray(h_feet, float))) + body_z
+
+
+def lateral_error(iy: float, vy: float, s: float, t_sw: float, s_land: float = 0.85) -> float:
+    """착지점을 잠근 뒤(odom 월드 고정) 착지 시각의 측방 오차 예측 m: 잠금 이후 몸체 측방 이동 적분 iy(= ∫vy dt) + 남은 스윙 동안
+    vy로 더 갈 거리의 부호 반대. 블라인드 Raibert는 매 틱 몸체를 따라가지만 잠근 점은 안 따라가서, 옆 밀기 40 N에서 착지점이
+    몸 안쪽으로 5~14 cm 꽂혀 넘어졌다(통합 덤프). 정상 보행(계단·파이프·경사 포함) |e| 최대 ≈ 1.6 cm."""
+    return -iy - vy * max(0.0, s_land - s) * t_sw

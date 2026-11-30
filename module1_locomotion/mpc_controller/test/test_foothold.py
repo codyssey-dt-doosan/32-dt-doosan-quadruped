@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 import mpc_controller.leg_kinematics as K
-from mpc_controller.foothold import PLANE_XY, CellMap, anchor_residual, lift_need, plane_stats, select_foothold, slope_bypass, swing_lift
+from mpc_controller.foothold import PLANE_XY, CellMap, anchor_residual, lateral_error, lift_need, plane_stats, select_foothold, slope_bypass, swing_lift
 from mpc_controller.legged_model import PIPE_LEAD, STAIR_TREAD, course_height, make_legged_model, stairs_len
 
 REPO = Path(__file__).resolve().parents[3]
@@ -390,3 +390,11 @@ def test_anchor_residual_is_altitude_free_and_flags_polluted_map():
     top = 3.0 * math.tan(math.radians(15))  # 15° 3 m 꼭대기 지면 0.80 m: e 자체는 −1.14 m지만 잔차는 0
     assert anchor_residual(feet_g, np.full(4, top), top + 0.336) == pytest.approx(0.0)
     assert abs(anchor_residual(feet_g, np.full(4, 1.04), 0.336)) > 0.15  # 기립 뒤 발밑 셀 +1 m 오염(i_fall90_A_r2 e −1377 mm)
+
+
+def test_lateral_error_grows_with_side_drift_after_lock():
+    t_sw = 0.5 / 3.0
+    assert lateral_error(0.0, 0.0, 0.5, t_sw) == 0.0  # 정상 보행: 측방 이동 없음
+    e = lateral_error(0.03, 0.38, 0.6, t_sw)  # 밀기 첫 쌍: 잠금 뒤 3 cm + 남은 스윙 vy 0.38
+    assert e == pytest.approx(-0.03 - 0.38 * 0.25 * t_sw) and abs(e) > 0.02
+    assert lateral_error(0.01, 0.2, 0.95, t_sw) == pytest.approx(-0.01)  # 착지 예정 뒤엔 남은 이동 0

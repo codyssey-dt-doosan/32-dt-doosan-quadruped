@@ -27,7 +27,7 @@ from mpc_controller.body_estimate import FootMemory, StepHistory, com_target, es
 from mpc_controller.fall_link import SelfRelease, fall_resume, yields
 from mpc_controller.gait import Gait, auto_flags, auto_mode, debounce_off, raibert, slope_signal, swing_foot, swing_s
 from mpc_controller.joint_servo import pack_cmd
-from mpc_controller.foothold import FOOT, NEAR, PLANE_XY, CellMap, anchor_residual, plane_stats, select_foothold, slope_bypass, swing_lift
+from mpc_controller.foothold import FOOT, NEAR, PLANE_XY, CellMap, anchor_residual, lateral_error, plane_stats, select_foothold, slope_bypass, swing_lift
 from mpc_controller.leg_kinematics import HIP, HIP_Y, LIMITS, Q_NOM, R_MAX, SIDE, contact_jacobian, foot_pos, ik_clamped, reach, reach_excess, set_calf_min
 from mpc_controller.legged_model import JOINTS, LEGS, SLOPE_ENTRY, contact_ros_topic, course_height
 from mpc_controller.srb_mpc import G, Q_DEFAULT, SrbMpc, reference, state
@@ -196,6 +196,9 @@ class WalkNode(Node):
                 ("fh_apex_check", True),  # 착지 후보의 계획 스윙 경로(u 0.3~0.7)도 무릎 쪽 도달(R_MIN) 검사 — calf −1.57에서 hip 밑 구 바닥 천장 54 mm ≈ 단 윗면이라 IK가 꼭짓점을 잘라 단 앞면을 스침(네이티브 라이다·오라클 계단)
                 ("fh_apex_tol", 0.008),  # 꼭짓점 무릎 쪽 클램프 허용 m — fh_margin 2 cm 안. 2 mm면 앞보기 10~15 mm에서 단 위 후보 0~1개(도훈 검산)
                 ("fh_apex_n", 8),  # 스윙 경로 검사 후보 수 상한 — 전부 탈락하면 후보 69개 × 경로 검사로 한 번에 8 ms(제어 틱 5 ms)
+                ("fh_unlock_y", 0.02),  # 잠근 착지점의 착지 시각 측방 오차 예측이 이보다 크면 그 스윙 y만 Raibert를 따라감 m — 정상 최대 ≈ 1.6 cm
+                ("fh_unlock_vy", 0.25),  # 또는 몸체 측방 속도 |vy| m/s — 밀기 첫 스윙 쌍을 잡음. 정상 최대 ≈ 0.24(파이프 0.06)
+                ("fh_unlock_step", 0.005),  # 측방 재조정 틱당 이동 상한 m(직전 틱 G 목표 기준) — 목표 점프 방지
                 ("fh_anchor_tol", 0.15),  # 라이다 지도: |발 기억 지면 − 지도 지면| 이보다 크면 지도 오염으로 보고 블라인드 m — 정상 수 cm, 기립 뒤 오염 ≈ 1 m
                 ("fh_dz_ahead", 0.012),  # 몸체 높이 앞보기: hip 앞 est.v·0.3 s 지형이 더 높으면 기준 높이에 최대 이만큼 미리 더함 m(오름만) — 15 mm면 같은 높이 착지 후퇴 후보의 도달 클램프가 fh_reach_tol에 붙음
                 ("stairs_h", 0.0), ("stairs_n", 3), ("pipes_d", 0.0), ("pipes_n", 5),  # 오라클 코스(walk.launch와 같은 값)
@@ -219,12 +222,14 @@ class WalkNode(Node):
             raise ValueError(f"fh_map는 oracle|lidar: {self.p['fh_map']}")
         self.fh_cells, self.fh_map_stamp = None, None
         self.fh_x0 = None  # 오라클 코스 시작 x(odom 프레임, 첫 odom에서)
-        self.fh_sel = [None] * 4  # 발별 고른 착지점 (odom x, y, 코스 높이, lift) — 지지 들어가면 None
+        self.fh_sel = [None] * 4  # 발별 고른 착지점 (odom x, y, 코스 높이, lift, 측방 선택 이동 dy0) — 지지 들어가면 None
+        self.fh_iy, self.fh_trk, self.fh_yg = np.zeros(4), [False] * 4, [0.0] * 4  # 잠금 뒤 측방: ∫vy dt, 재조정 중, 직전 틱 G 목표 y
+        self.ctrl_dt = 0.005
         self.fh_dz = self.fh_dz_tgt = 0.0
         self.fh_dbg = (0.0, 0.0, 0.0)
         self.fh_bypass = False  # gait_mode:=auto 연속 경사면 → 발 디딤 우회(블라인드), 히스테리시스
         self.fh_slope_on = False  # 우회용 지형 경사 판정 — gait_slope_dir과 무관하게 any 신호(법선·|pitch|) 히스테리시스
-        self.fh_stats = {"shift": deque(maxlen=400), "lift": 0.0, "n": 0, "d": [], "apex_miss": 0, "bypass": 0, "ticks": 0, "anchor_bad": 0}
+        self.fh_stats = {"shift": deque(maxlen=400), "lift": 0.0, "n": 0, "d": [], "apex_miss": 0, "bypass": 0, "ticks": 0, "anchor_bad": 0, "unlock": 0, "unlock_vy": 0.0}
         self.mpc = SrbMpc(self.p["mass"], self.p["inertia"], self.p["horizon"], self.p["mpc_dt"], self.p["q_weights"], self.p["alpha"], self.p["mu"], self.p["f_min"], self.p["f_max"])
         if self.p["gait_mode"] not in ("trot", "crawl", "auto"):
             raise ValueError(f"gait_mode는 trot|crawl|auto: {self.p['gait_mode']}")
@@ -334,6 +339,7 @@ class WalkNode(Node):
         self.h_ref = self.p["height"]
         self.h_prev = self.h_tgt_prev = self.land_tgt = None
         self.fh_sel = [None] * 4  # 발 디딤: 전도 전 고른 착지점·몸체 높이 보정을 버림(재개 자세와 안 맞음)
+        self.fh_iy, self.fh_trk, self.fh_yg = np.zeros(4), [False] * 4, [0.0] * 4
         self.fh_dz = self.fh_dz_tgt = 0.0
         self.fh_bypass = self.fh_slope_on = False
         self.fh_cells, self.fh_map_stamp = None, None  # 전도·기립 중 받은 지도는 버리고 새 /foothold_map부터(그때까지 블라인드)
@@ -401,6 +407,7 @@ class WalkNode(Node):
         c, sn = math.cos(psi), math.sin(psi)
         sel = self.fh_sel[i]
         if sel is None or s < self.p["fh_lock_s"]:
+            self.fh_iy[i], self.fh_trk[i] = 0.0, False
             t_rem = self.gait.t_remaining(i)
             ahead = est.v * t_rem  # 착지 시각까지 몸체 이동 — 도달 검사는 착지 때 몸체 기준
             # 착지 때까지 몸체 높이 보정(τ 0.3 s 저역통과)이 더 따라갈 높이 — 없으면 아직 안 오른 몸체로 단 위 후보를 검사해 4.8 cm
@@ -453,14 +460,43 @@ class WalkNode(Node):
                 if apex[0] is not None:  # 경로까지 되는 후보 없음 → 착지만 되는 후보(블라인드 기본점보다 나음), 다시 훑지 않음
                     xy, z = apex[0]
             lift = swing_lift(p_lift, np.array([xy[0], xy[1], z]), hfn, self.p["lift"], self.p["fh_lift_max"], self.p["fh_margin"])
-            sel = self.fh_sel[i] = (b[0] + c * xy[0] - sn * xy[1], b[1] + sn * xy[0] + c * xy[1], z - e, lift)
+            sel = self.fh_sel[i] = (b[0] + c * xy[0] - sn * xy[1], b[1] + sn * xy[0] + c * xy[1], z - e, lift, float(xy[1] - p_nom[1]))
             self.fh_stats["shift"].append(float(np.hypot(*(xy - p_nom[:2]))))
             unk = float(np.isnan(hfn(xy + FOOT)).mean())
             self.fh_stats["d"].append((*(xy - p_nom[:2]), calls[0] - 1, unk))  # 진단: 앞뒤·좌우 이동(부호), 도달 검사 탈락 수, 착지 원판 미관측 비율
             self.fh_stats["lift"] = max(self.fh_stats["lift"], lift)
         dx, dy = sel[0] - b[0], sel[1] - b[1]
         p_land = np.array([c * dx + sn * dy, -sn * dx + c * dy, sel[2] + e])
+        if s >= self.p["fh_lock_s"]:
+            self._fh_lateral(i, leg, p_land, p_nom, sel, s, r_max, R, est, hfn, p_lift)
         return p_land, sel[3], (R_MAX if p_land[2] < p_lift[2] - 0.005 else r_max)  # 내림 착지는 다리 끝까지(아래로 0.8 → 2.4 cm)
+
+    def _fh_lateral(self, i, leg, p_land, p_nom, sel, s, r_max, R, est, hfn, p_lift) -> None:
+        """잠근 뒤 측방만 조건부 재조정(p_land[1]을 제자리에서 바꿈): 착지 시각 측방 오차 예측(lateral_error) > fh_unlock_y 또는
+        |vy| > fh_unlock_vy면 그 스윙의 y만 Raibert(p_nom y + 잠금 때 선택 이동)를 틱당 fh_unlock_step씩 따라간다. x·z·lift는 잠근 값
+        (계단 단 앞 후퇴·lift 유지). 옮길 자리의 관측 지형이 잠근 착지 z와 fh_reach_tol 넘게 다르거나 착지 시각 몸체에서 도달 못 하면 그 틱은 보류."""
+        vy = float(est.v[1])
+        self.fh_iy[i] += vy * self.ctrl_dt
+        if not self.fh_trk[i]:
+            t_sw = (1.0 - self.gait.duty) / self.gait.hz
+            if abs(lateral_error(self.fh_iy[i], vy, s, t_sw)) <= self.p["fh_unlock_y"] and abs(vy) <= self.p["fh_unlock_vy"]:
+                return
+            self.fh_trk[i], self.fh_yg[i] = True, float(p_land[1])
+            self.fh_stats["unlock"] += 1
+            self.fh_stats["unlock_vy"] = max(self.fh_stats["unlock_vy"], abs(vy))
+        step = self.p["fh_unlock_step"]
+        y_new = self.fh_yg[i] + float(np.clip(p_nom[1] + sel[4] - self.fh_yg[i], -step, step))
+        zf = hfn(np.array([p_land[0], y_new]) + FOOT)
+        terrain_ok = not np.isfinite(zf).any() or abs(float(np.nanmax(zf)) - p_land[2]) <= self.p["fh_reach_tol"]
+        t_rem = self.gait.t_remaining(i)  # 착지 시각 몸체 — 선택 때 ok()와 같은 ahead(높이 보정 앞보기 포함)
+        ahead = est.v * t_rem + np.array([0.0, 0.0, (self.fh_dz_tgt - self.fh_dz) * (1.0 - math.exp(-t_rem / 0.3))])
+        pB = R.T @ (np.array([p_land[0], y_new, p_land[2]]) - ahead + self.p["foot_r"] * est.n)
+        rm = R_MAX if p_land[2] < p_lift[2] - 0.005 else r_max
+        if terrain_ok and reach_excess(leg, pB, rm) <= self.p["fh_reach_tol"] and ik_clamped(leg, pB, rm)[0] is not None:
+            self.fh_yg[i] = y_new
+        else:
+            self.fh_yg[i] -= vy * self.ctrl_dt  # 보류 = 그 자리(월드) 유지 — G 목표는 몸체가 간 만큼 반대로
+        p_land[1] = self.fh_yg[i]
 
     def _fh_diag(self) -> str:
         """status 진단: 직전 1 s 착지점 선택의 평균 앞뒤/좌우 이동 mm·도달 탈락 수, 몸체 x(스폰 기준)/y m·yaw°."""
@@ -522,6 +558,7 @@ class WalkNode(Node):
         if self.q is None or self.t0 is None:
             return
         dt = 0.005 if self.last_imu is None else min(0.02, max(1e-4, now - self.last_imu))
+        self.ctrl_dt = dt
         self.last_imu = now
         o = msg.orientation
         R = yaw_aligned(Rotation.from_quat([o.x, o.y, o.z, o.w]).as_matrix())
@@ -826,7 +863,7 @@ class WalkNode(Node):
             f" gait={self.gait.mode} gait_sw={self.gait.switches}"
             + (f" fh={np.median(self.fh_stats['shift'] or [0]) * 1000:.0f}/{self.fh_stats['lift'] * 1000:.0f}/{self.fh_dz * 1000:+.0f}"
                f" fh_z={'/'.join(f'{v * 1000:.0f}' for v in self.fh_dbg)}"
-               f" fh_d={self._fh_diag()} apex_miss={self.fh_stats['apex_miss']} fh_byp={self.fh_stats['bypass'] / max(1, self.fh_stats['ticks']):.2f} fh_anchor_bad={self.fh_stats['anchor_bad']}"
+               f" fh_d={self._fh_diag()} apex_miss={self.fh_stats['apex_miss']} fh_byp={self.fh_stats['bypass'] / max(1, self.fh_stats['ticks']):.2f} fh_anchor_bad={self.fh_stats['anchor_bad']} fh_unlock={self.fh_stats['unlock']}/{self.fh_stats['unlock_vy']:.2f}"
                if self.fh_on else "")  # 선택 이동 중앙값 mm / lift 최대 mm / 몸체 보정 mm, fh_z = 앵커 / hip 밑 지형(G) / 발 기억 평균(G) mm
         )
         self.fh_stats["lift"] = 0.0
