@@ -90,6 +90,27 @@ def log_stats(path: str) -> dict:
     return st
 
 
+def window_stats(pre: str, post: str) -> dict:
+    """--since-cmd(전도 시험) 판정 창: 로그를 cmd 시작 시점에서 나눠 그 뒤 증가분만. sat는 joint_servo 'servo status' 줄
+    (walk status의 sat는 서보 한 주기 늦어 기립 비용이 섞임), fail·ik_fail는 walk status, hold·resume은 창 안 줄 수.
+    로그 전체로 보면 전도 시험은 언제나 hold ≥ 1, sat에 관절 기립 비용(≈72)이 들어가 보행과 무관하게 FAIL이다."""
+    def last(text: str, pat: str, key: str) -> int:
+        v = 0
+        for line in text.splitlines():
+            if pat in line and (m := re.search(rf"\b{key}=(\d+)", line)):
+                v = int(m.group(1))
+        return v
+
+    out = {}
+    for key, pat in (("sat", "servo status"), ("stale", "servo status"), ("fail", "status mode="), ("ik_fail", "status mode=")):
+        out[key] = last(pre + "\n" + post, pat, key) - last(pre, pat, key)
+    lines = post.splitlines()
+    out["hold"] = sum("hold:" in line for line in lines)
+    out["resume"] = sum("resume:" in line for line in lines)
+    out["sat_before"] = last(pre, "servo status", "sat")
+    return out
+
+
 def compute_ok(st: dict) -> bool:
     """추론/QP 시간 판정 — qp_ms(MPC) 또는 inf_ms(rl) 중 있는 것. 둘 다 없으면 False."""
     if "qp_ms" in st:
@@ -310,6 +331,7 @@ def main() -> int:
     ap.add_argument("--slope", nargs=2, type=float, metavar=("DEG", "LEN"))
     ap.add_argument("--course", nargs="+", metavar=("KIND", "N"), help="stairs|pipes|plate, N = 런치 stairs_n·pipes_n(기본 3·5)")
     ap.add_argument("--push", nargs="+", type=float, metavar=("N", "S"), help="+y N을 S초, T초(기본 5, sim)에 — --cmd와 같이")
+    ap.add_argument("--since-cmd", action="store_true", help="hold·resume·sat·fail을 cmd 시작 뒤 증가분으로 판정(전도 시험 뒤 재보행용)")
     a = ap.parse_args()
     if a.push and (not a.cmd or a.slope or a.course or len(a.push) not in (2, 3)):
         ap.error("--push N S [T]는 --cmd와 같이, --slope·--course와는 따로")
@@ -341,6 +363,7 @@ def main() -> int:
             dur = a.cmd[2] if len(a.cmd) > 2 else 15.0
             if v < 0 and -v * dur > 2.0:
                 print(f"경고: 후진 {-v * dur:.1f} m — corridor 스폰에서 서쪽 벽까지 약 2.2 m라 벽에 닿는다(후진은 8 s 권장)")
+            log_off = Path(a.log).stat().st_size  # --since-cmd 창 시작
             threading.Thread(target=_publish, args=(v, w, (dur + 1.0) / a.rtf), daemon=True).start()
             if a.push:  # 벽시계 지연·지속을 1/rtf로 — sim 기준 push_t에 a.push[1]초
                 threading.Thread(target=bm._push, args=(a.world, a.push[0], a.push[1] / a.rtf, push_t / a.rtf), daemon=True).start()
@@ -354,6 +377,11 @@ def main() -> int:
             print(f"포즈 {len(rows)}건 — 시뮬·GZ_IP 확인")
             return 1
         st = log_stats(a.log)
+        if a.since_cmd and a.cmd:
+            raw = Path(a.log).read_bytes()
+            win = window_stats(raw[:log_off].decode("utf-8", "ignore"), raw[log_off:].decode("utf-8", "ignore"))
+            st.update(sat=win["sat"], servo_stale=win["stale"], fail=win["fail"], ik_fail=win["ik_fail"], hold=win["hold"] + win["resume"],
+                      win_resume=win["resume"], sat_before_cmd=win["sat_before"])
         fell = any(q[3] > 45.0 for q in rows)
         ok = st.get("mode") == "run" and st.get("hold", 1) == 0 and st.get("fail", 99) <= MPC_WARMUP_FAILS and st.get("sat", 99) <= SAT_MAX
         ok &= compute_ok(st) and not fell
