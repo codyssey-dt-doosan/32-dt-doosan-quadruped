@@ -1,6 +1,6 @@
 """발 디딤용 라이다 누적 높이 지도(로드맵 6 B). odom 프레임 세계 고정 격자 — ROS 의존 없음.
 
-라이다 최저 빔(−0.5 rad)의 첫 지면 링이 몸체 0.9 m 앞이라 발밑은 스캔마다 비어 있다. 1~2 m 앞에서 본 셀을 세계 좌표로
+라이다 최저 빔(−0.5 rad)의 첫 지면 링이 몸체 약 1.17 m 앞(라이다 높이 0.56 m / tan 0.5 + 장착 x 0.15)이라 발밑은 스캔마다 비어 있다. 1~2 m 앞에서 본 셀을 세계 좌표로
 기억해 발이 도착할 때 쓴다. 점마다 몸체 위치(odom x·y·z)·yaw(odom)·roll·pitch(IMU)·라이다 장착 위치를 반영한다.
 셀 = 스캔마다 그 셀 최대 높이. 기존 값과 차이가 jump(1.5 cm) 이하(잡음 σ 3~5 mm, 네이티브 평지 실측)면 최근 n_avg회
 평균, 그보다 크면 높은 쪽 보존 — 2.5 cm 셀에 파이프 꼭대기·바닥이 스캔마다 번갈아 찍혀도 봉우리가 깎이지 않게.
@@ -40,7 +40,9 @@ def fill_holes(g: np.ndarray, k: int = 3, flat: float = 0.015) -> np.ndarray:
 
 
 class RollingHeightMap:
-    """로봇을 따라 움직이는 세계 고정 격자(size × size m). 로봇이 창 중심에서 size/4 넘게 벗어나면 셀 단위로 옮긴다(보간 없음)."""
+    """로봇을 따라 움직이는 세계 고정 격자(size × size m). 로봇이 창 중심에서 size/8 넘게 벗어나면 셀 단위로 옮긴다(보간 없음).
+    size/8(4 m 창 0.5 m)이면 창 앞끝이 늘 몸체 1.5 m 이상 앞 — size/4(1.0 m)였을 땐 옮기기 직전 앞끝이 1.0 m라 첫 지면 링(1.17 m)이
+    창 밖에 떨어져, 1 m마다 앞끝~링 사이 띠(12~18 cm)가 영영 미관측이었다(계단 캡처: 스폰 + 1.0 m 이동 띠가 첫 단 앞면)."""
 
     def __init__(self, res: float = 0.025, size: float = 4.0, n_avg: int = 10, jump: float = 0.015) -> None:
         self.res, self.n, self.n_avg, self.jump = res, int(round(size / res)), n_avg, jump
@@ -54,7 +56,7 @@ class RollingHeightMap:
             self.o = want
             return
         d = want - self.o
-        if np.abs(d).max() < self.n // 4:
+        if np.abs(d).max() < self.n // 8:
             return
         new, k = np.full_like(self.z, np.nan), np.zeros_like(self.k)
         sx, sy = slice(max(0, d[0]), min(self.n, self.n + d[0])), slice(max(0, d[1]), min(self.n, self.n + d[1]))

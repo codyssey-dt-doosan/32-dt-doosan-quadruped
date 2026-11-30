@@ -124,3 +124,13 @@ def test_tipped_hysteresis():
     assert tipped(False, r(-90), 0.0, 45.0, 10.0) and tipped(False, 0.0, r(50), 45.0, 10.0)
     assert tipped(True, r(30), 0.0, 45.0, 10.0)  # 기립 중(30°)은 계속 버림
     assert not tipped(True, r(5), r(-3), 45.0, 10.0)  # 다시 서면 끔 → 지도 새로
+
+
+def test_follow_keeps_front_beyond_first_ground_ring():
+    m = RollingHeightMap(0.025, 4.0)
+    m._follow((0.0, 0.0))
+    o0 = m.o.copy()
+    m._follow((0.6, 0.0))  # 0.6 m 전진 — size/8(0.5 m)을 넘어 옮김
+    assert m.o[0] > o0[0]
+    front = (m.o[0] + m.n) * m.res - 0.6  # 창 앞끝 − 몸체 x
+    assert front > 1.17 + 0.3  # 첫 지면 링(약 1.17 m)이 늘 창 안
