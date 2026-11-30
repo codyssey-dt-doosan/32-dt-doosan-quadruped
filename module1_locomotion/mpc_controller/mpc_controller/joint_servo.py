@@ -41,6 +41,13 @@ def servo_torque(cmd, q, qd, tau_max: float = TAU_MAX) -> np.ndarray:
     return np.clip(kp * (q_des - q) - kd * qd + tau_ff, -tau_max, tau_max)
 
 
+def sat_breakdown(cmd, q, qd, tau, tau_max: float = TAU_MAX):
+    """진단: 관절별 (포화, 스윙(kp > 0), PD 항 우세(|kp·(q_des−q) − kd·q̇| > |τ_ff|)) 마스크 (12,)씩. 토크 계산과 무관."""
+    _, q_des, kp, kd, tau_ff = cmd
+    pd = kp * (q_des - q) - kd * qd
+    return np.abs(tau) >= tau_max, kp > 0, np.abs(pd) > np.abs(tau_ff)
+
+
 def is_stale(t_cmd: float, now: float, timeout: float = 0.05) -> bool:
     return now - t_cmd > timeout + 1e-12
 
@@ -72,6 +79,9 @@ class JointServo(Node):
         self.cmd = None
         self.was_stale = False
         self.stats = {"sat": 0, "stale": 0, "reject": 0}
+        self.sat_seen = 0
+        self.sat_j = np.zeros(N, int)  # 관절별 포화 틱(JOINTS 순서: FL·FR·RL·RR × hip·thigh·calf)
+        self.sat_split = np.zeros(4, int)  # 스윙·PD / 스윙·ff / 지지·PD / 지지·ff
         self.gaps, self.lats = deque(maxlen=2000), deque(maxlen=2000)
         self.wall = None
         self.pubs = [self.create_publisher(Float64, ros_force_topic(j), 10) for j in JOINTS]
@@ -112,6 +122,11 @@ class JointServo(Node):
             self.get_logger().warning(f"명령 끊김 {(now - self.cmd[0]) * 1000:.0f} ms → 기립 자세 PD hold")
         self.was_stale = stale
         self.stats["sat"] += int(np.any(np.abs(tau) >= TAU_MAX))
+        if self.stats["sat"] > self.sat_seen:  # 진단: 포화 관절·스윙/지지·우세 항(관절-틱 단위 누적)
+            self.sat_seen = self.stats["sat"]
+            sat, swing, pd = sat_breakdown(hold_cmd(now) if stale else self.cmd, q, qd, tau)
+            self.sat_j += sat
+            self.sat_split += [int((sat & swing & pd).sum()), int((sat & swing & ~pd).sum()), int((sat & ~swing & pd).sum()), int((sat & ~swing & ~pd).sum())]
         for pub, u in zip(self.pubs, tau):
             pub.publish(Float64(data=float(u)))
 
@@ -120,6 +135,8 @@ class JointServo(Node):
         s = self.stats
         self.get_logger().info(
             f"servo status gap_ms={g[0]:.1f}/{g[1]:.1f}/{g[2]:.1f} lat_ms={lat[1]:.1f} stale={s['stale']} reject={s['reject']} sat={s['sat']}"
+            f" sat_j={'|'.join('/'.join(str(v) for v in self.sat_j[3 * i : 3 * i + 3]) for i in range(4))}"
+            f" sat_split={'/'.join(str(v) for v in self.sat_split)}"  # 진단: 다리별 hip/thigh/calf, 스윙PD/스윙ff/지지PD/지지ff
         )
         self.status_pub.publish(Float64MultiArray(data=[float(s["sat"]), float(s["stale"]), float(s["reject"]), *g, lat[1]]))
         self.gaps.clear()

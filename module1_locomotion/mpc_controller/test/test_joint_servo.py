@@ -61,3 +61,19 @@ def test_gap_summary():
     assert gap_summary([]) == (0.0, 0.0, 0.0)
     p50, p99, mx = gap_summary([0.001] * 99 + [0.010])
     assert p50 == pytest.approx(1.0) and mx == pytest.approx(10.0) and 1.0 <= p99 <= 10.0
+
+
+def test_sat_breakdown_splits_swing_stance_and_dominant_term():
+    from mpc_controller.joint_servo import TAU_MAX, sat_breakdown
+
+    q = np.zeros(12)
+    qd = np.zeros(12)
+    q_des, kp, kd, ff = np.zeros(12), np.zeros(12), np.zeros(12), np.zeros(12)
+    kp[0], q_des[0] = 120.0, 0.5  # 스윙 hip: PD 60 N·m → 포화, PD 우세
+    ff[4] = -40.0  # 지지 thigh: τ_ff −40 → 포화, ff 우세
+    ff[8] = 10.0  # 포화 아님
+    cmd = (0.0, q_des, kp, kd, ff)
+    tau = np.clip(kp * (q_des - q) - kd * qd + ff, -TAU_MAX, TAU_MAX)
+    sat, swing, pd = sat_breakdown(cmd, q, qd, tau)
+    assert sat.tolist() == [i in (0, 4) for i in range(12)]
+    assert swing[0] and not swing[4] and pd[0] and not pd[4]
