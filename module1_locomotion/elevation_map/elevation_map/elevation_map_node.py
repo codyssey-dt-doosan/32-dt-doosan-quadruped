@@ -14,7 +14,7 @@ from sensor_msgs.msg import Imu, PointCloud2
 from sensor_msgs_py.point_cloud2 import create_cloud_xyz32, read_points_numpy
 from std_msgs.msg import Float32MultiArray, Header, MultiArrayDimension
 
-from elevation_map.foothold_map import RollingHeightMap
+from elevation_map.foothold_map import RollingHeightMap, tipped
 from elevation_map.traversability import imu_roll_pitch, trav_grid
 
 ATT_MAX_AGE = 0.5  # traversability: 이보다 낡은 /imu 자세면 발행 보류(s, sim) — mpc는 1 s 무수신에 정지
@@ -54,10 +54,13 @@ class ElevationMapNode(Node):
         self.declare_parameter("foothold_res", 0.025)
         self.declare_parameter("foothold_size", 4.0)  # 누적 창 한 변 m
         self.declare_parameter("foothold_radius", 1.4)  # 발행 반경 m
+        self.declare_parameter("foothold_tilt_max_deg", 45.0)  # 이보다 기울면(전도 — walk_node hold와 같은 각) 누적 중단
+        self.declare_parameter("foothold_tilt_ok_deg", 10.0)  # 이보다 서야 지도 새로 시작 — 기립 중 스캔은 버림
         self.att = None  # (roll, pitch, 받은 sim 시각 s)
         self.odom = None  # (x, y, z, yaw)
         self.trav = self.get_parameter("traversability").value
         self.fh = None
+        self.fh_tipped = False
         if self.get_parameter("foothold_map").value:
             self.fh = RollingHeightMap(self.get_parameter("foothold_res").value, self.get_parameter("foothold_size").value)
             self.create_subscription(Odometry, "/odom", self.odom_cb, 10)
@@ -80,6 +83,17 @@ class ElevationMapNode(Node):
         if self.odom is None or self.att is None or not 0.0 <= now - self.att[2] <= ATT_MAX_AGE:
             self.get_logger().warn("foothold_map: /odom 또는 /imu 자세 없음 → 누적 보류", throttle_duration_sec=2.0)
             return
+        was = self.fh_tipped
+        now_tipped = tipped(was, self.att[0], self.att[1], self.get_parameter("foothold_tilt_max_deg").value,
+                            self.get_parameter("foothold_tilt_ok_deg").value)
+        if now_tipped:
+            if not was:
+                self.get_logger().warn("foothold_map: 전도 자세 → 누적 중단, 다시 서면 지도 새로 시작")
+            self.fh_tipped = True
+            return
+        if self.fh_tipped:  # 전도·기립 중 쌓인 셀은 믿지 않는다
+            self.fh = RollingHeightMap(self.get_parameter("foothold_res").value, self.get_parameter("foothold_size").value)
+            self.fh_tipped = False
         x, y, z, yaw = self.odom
         self.fh.update(xyz, (x, y, z), self.att[0], self.att[1], yaw, min_range=r0)
         cells = self.fh.cells((x, y), self.get_parameter("foothold_radius").value)

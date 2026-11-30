@@ -16,6 +16,14 @@ from elevation_map.traversability import _rot_level
 LIDAR_XYZ = (0.15, 0.0, 0.20)  # 몸체 원점 → 라이다(simulation/models/go2/model.sdf gpu_lidar pose)
 
 
+def tipped(was: bool, roll: float, pitch: float, enter_deg: float, exit_deg: float) -> bool:
+    """전도 자세 히스테리시스(rad 입력, max(|roll|, |pitch|)): enter_deg 초과에서 켜고 exit_deg 미만에서 끈다. 켜진 동안 스캔은 누적하지 않고,
+    꺼지면 지도를 새로 만든다 — 기립 중(경사 수십 °) 스캔도 버리려고 끄는 문턱을 낮게 둔다.
+    관절 기립 재개 실측에서 전도·기립 중 스캔이 발밑 셀을 +1 m 근처로 오염시켰고(jump 초과는 높은 값 보존이라 안 지워짐) 재개 뒤 IK 연속 실패로 재전도."""
+    a = max(abs(roll), abs(pitch))
+    return a >= math.radians(exit_deg) if was else a > math.radians(enter_deg)
+
+
 def fill_holes(g: np.ndarray, k: int = 3, flat: float = 0.015) -> np.ndarray:
     """미관측 셀 중 관측 이웃(8개 중) k개 이상이고 이웃 높이차 ≤ flat인 셀만 이웃 평균으로. 단차·그림자 경계 옆은 미관측 유지
     (walk_node가 착지 비용으로 피함) — 이웃 최댓값이면 파이프 뒤 그림자·단 모서리가 장애물 높이로 부풀었다(네이티브 라이다)."""

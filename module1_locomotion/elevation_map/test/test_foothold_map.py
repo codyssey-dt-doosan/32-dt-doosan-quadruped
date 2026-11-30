@@ -4,7 +4,7 @@ import math
 import numpy as np
 import pytest
 
-from elevation_map.foothold_map import RollingHeightMap, fill_holes
+from elevation_map.foothold_map import RollingHeightMap, fill_holes, tipped
 from elevation_map.traversability import _rot_level
 
 LIDAR = np.array([0.15, 0.0, 0.20])
@@ -116,3 +116,11 @@ def test_min_range_drops_self_hits():
     m = RollingHeightMap()
     m.update(np.array([[0.3, 0.0, -0.2]]), np.array([0.0, 0.0, 0.36]), 0, 0, 0)
     assert len(m.cells(np.zeros(2), 2.0)) == 0
+
+
+def test_tipped_hysteresis():
+    r = math.radians
+    assert not tipped(False, r(40), 0.0, 45.0, 10.0)  # 경사·밀기 흔들림(≤ 22°·40°)은 지도 유지
+    assert tipped(False, r(-90), 0.0, 45.0, 10.0) and tipped(False, 0.0, r(50), 45.0, 10.0)
+    assert tipped(True, r(30), 0.0, 45.0, 10.0)  # 기립 중(30°)은 계속 버림
+    assert not tipped(True, r(5), r(-3), 45.0, 10.0)  # 다시 서면 끔 → 지도 새로
