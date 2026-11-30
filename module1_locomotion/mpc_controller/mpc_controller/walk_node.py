@@ -531,7 +531,7 @@ class WalkNode(Node):
         if self.p["gait_mode"] == "auto":  # 판정은 클램프·램프 전 명령 — 램프 중 v_cmd면 출발·정지마다 저속을 스침
             if abs(want_v) > 1e-3:
                 self.v_sign = math.copysign(1.0, want_v)
-            slope = slope_signal(self.p["gait_slope_dir"], self.n_f, self.tilt_f, self.pitch_f, self.v_sign)
+            slope = slope_signal(self.p["gait_slope_dir"], self.n_f, self.pitch_f, self.v_sign)
             self.slope_on, self.slow_on = auto_flags(
                 self.slope_on, self.slow_on, slope, want_v, want_w,
                 self.p["gait_slope_enter_deg"], self.p["gait_slope_exit_deg"], self.p["gait_slow_enter"], self.p["gait_slow_exit"],

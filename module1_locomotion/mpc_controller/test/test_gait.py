@@ -202,19 +202,20 @@ def test_auto_flags_zero_holds_slow():
 
 def test_slope_signal_any_is_unsigned_max():
     n = np.array([np.sin(np.radians(20)), 0.0, np.cos(np.radians(20))])
-    assert slope_signal("any", n, 3.0, -15.0, 1.0) == pytest.approx(20.0)
-    assert slope_signal("any", -n * [1, 1, -1], 3.0, 0.0, -1.0) == pytest.approx(20.0)  # 오르막도 20
-    assert slope_signal("any", None, 7.0, 0.0, 1.0) == pytest.approx(7.0)
+    assert slope_signal("any", n, -15.0, 1.0) == pytest.approx(20.0)
+    assert slope_signal("any", -n * [1, 1, -1], 0.0, -1.0) == pytest.approx(20.0)  # 오르막도 20
+    assert slope_signal("any", None, -7.0, 1.0) == pytest.approx(7.0)  # 법선 없으면 |pitch|
+    assert slope_signal("any", np.array([0.0, 0.0, 1.0]), 0.5, 1.0) == pytest.approx(0.5)  # 평지 옆 밀기: 롤은 입력이 아님
 
 
 def test_slope_signal_down_is_descent_along_travel():
     down = np.array([np.sin(np.radians(20)), 0.0, np.cos(np.radians(20))])  # G 프레임 n_x > 0 = 전진 방향 내리막
     up = down * [-1, 1, 1]
-    assert slope_signal("down", down, 0.0, 0.0, 1.0) == pytest.approx(20.0)
-    assert slope_signal("down", up, 0.0, -18.0, 1.0) == pytest.approx(-18.0)  # 오르막: 법선·몸체 모두 음수
-    assert slope_signal("down", up, 0.0, 0.0, -1.0) == pytest.approx(20.0)  # 후진이면 반대
-    assert slope_signal("down", up, 0.0, 8.0, 1.0) == pytest.approx(8.0)  # 몸체가 내리막 쪽으로 숙임(경사 끝) — 큰 값
-    assert slope_signal("down", None, 0.0, 0.0, 1.0) == 0.0
+    assert slope_signal("down", down, 0.0, 1.0) == pytest.approx(20.0)
+    assert slope_signal("down", up, -18.0, 1.0) == pytest.approx(-18.0)  # 오르막: 법선·몸체 모두 음수
+    assert slope_signal("down", up, 0.0, -1.0) == pytest.approx(20.0)  # 후진이면 반대
+    assert slope_signal("down", up, 8.0, 1.0) == pytest.approx(8.0)  # 몸체가 내리막 쪽으로 숙임(경사 끝) — 큰 값
+    assert slope_signal("down", None, 0.0, 1.0) == 0.0
 
 
 def test_gait_from_params_keeps_crawl_settings():

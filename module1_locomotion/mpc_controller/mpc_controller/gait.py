@@ -64,13 +64,14 @@ def auto_flags(slope_on: bool, slow_on: bool, slope_deg: float, v: float, w: flo
     return slope_on, slow_on
 
 
-def slope_signal(direction: str, n, tilt_f: float, pitch_f: float, v_sign: float) -> float:
-    """auto 경사 판정 입력 °. any: max(지형 법선 각, 몸체 기울기) — 오르막·내리막 모두.
+def slope_signal(direction: str, n, pitch_f: float, v_sign: float) -> float:
+    """auto 경사 판정 입력 °. any: max(지형 법선 각, |몸체 pitch_f|) — 오르막·내리막 모두. 롤은 뺀다: 옆 밀기(40 N)의 롤 7.5°가
+    경사로 읽혀 외란 중 crawl로 바뀌고 넘어졌다(통합 실측 3/3, 그때 법선 ≈ 0°·pitch 0.2~0.8°). 옆 경사는 법선이 맡는다.
     down: 진행 방향 내리막 각 = max(법선 atan2(n_x, n_z), 몸체 pitch_f(코 숙임 +)) × 진행 부호 — 오르막은 음수라 crawl로 안 간다
     (20° 실측: trot은 오르막 0.30·내리막 과속, crawl은 내리막 0.35·오르막 0.12 < 0.15). n은 G 프레임(yaw 제거), 없으면 법선 0."""
     if direction == "any":
         n_deg = math.degrees(math.acos(max(-1.0, min(1.0, float(n[2]))))) if n is not None else 0.0
-        return max(n_deg, tilt_f)
+        return max(n_deg, abs(pitch_f))
     n_desc = math.degrees(math.atan2(float(n[0]), float(n[2]))) if n is not None else 0.0
     return max(n_desc * v_sign, pitch_f * v_sign) if n is not None else 0.0
 
