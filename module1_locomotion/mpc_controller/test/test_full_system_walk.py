@@ -56,6 +56,13 @@ def test_walk_uses_walk_launch_stack_and_no_own_gz():
     assert "gauge_ocr.launch.py" not in inc and "plume_sim.launch.py" not in inc
 
 
+def test_walk_foothold_false_reaches_walk_and_map():
+    """foothold:=false가 walk_node 발 디딤과 elevation_map /foothold_map에 같이 닿는다(하드코딩 true였던 것)."""
+    ctx, ents = setup(locomotion="walk", inspection="false", gas_safety="false", foothold="false")
+    inc = includes(ctx, ents)
+    assert inc["walk.launch.py"]["foothold"] == "false" and inc["elevation_map.launch.py"]["foothold_map"] == "false"
+
+
 def test_velocity_default_unchanged():
     ctx, ents = setup(inspection="false", gas_safety="false")
     inc = includes(ctx, ents)

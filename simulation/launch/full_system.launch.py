@@ -27,6 +27,7 @@ def _launch_setup(context, *args, **kwargs):
     map_size = LaunchConfiguration("map_size").perform(context)
     leg_animation = LaunchConfiguration("leg_animation").perform(context)
     locomotion = LaunchConfiguration("locomotion").perform(context)
+    foothold = "true" if LaunchConfiguration("foothold").perform(context).lower() == "true" else "false"
     traversability = LaunchConfiguration("traversability").perform(context)
     v_max = LaunchConfiguration("v_max").perform(context)
     speed_schedule = LaunchConfiguration("speed_schedule").perform(context)
@@ -69,13 +70,13 @@ def _launch_setup(context, *args, **kwargs):
                 PythonLaunchDescriptionSource(os.path.join(get_package_share_directory("mpc_controller"), "launch", "walk.launch.py")),
                 launch_arguments={
                     "world": world, "gui": "true" if gui else "false", "real_time_factor": rtf,
-                    "gait_mode": "auto", "foothold": "true", "gait_slow_enter": "0.0",
+                    "gait_mode": "auto", "foothold": foothold, "gait_slow_enter": "0.0",
                     "fall_mode": "joint", "fall_recovery": "false", "fh_node": "false",
                 }.items(),
             )
         ]
         module_extra = {
-            "elevation_map": {"foothold_map": "true"},
+            "elevation_map": {"foothold_map": foothold},
             "mpc_controller": {"speed_schedule": "true", "v_slow": "0.3", "slope_cap": "false"},
             "fall_recovery": {"mode": "joint"},
         }
@@ -203,6 +204,11 @@ def generate_launch_description() -> LaunchDescription:
                 default_value="velocity",
                 description="구동 방식: velocity(몸체 속도 직접, 기본) | legged(다리 구동 trot, C안)"
                 " | walk(지평 MPC 보행 walk_node + 발 디딤·Trot/Crawl auto·관절 기립, 모듈1 5기능 통합)",
+            ),
+            DeclareLaunchArgument(
+                "foothold",
+                default_value="true",
+                description="locomotion:=walk에서 라이다 발 디딤(walk_node foothold + elevation_map /foothold_map). false면 둘 다 끔(블라인드 대조용)",
             ),
             DeclareLaunchArgument(
                 "real_time_factor", default_value="1.0",
