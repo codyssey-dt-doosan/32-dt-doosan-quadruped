@@ -38,6 +38,7 @@ def test_factory_obstacles_without_floor_and_robot():
     assert models == sorted([
         "wall_north", "wall_south", "wall_west", "wall_east",
         "rack_a", "rack_b", "gauge_line1", "gauge_line2", "gas_tank_1", "gas_tank_2",
+        "pump_skid",   # 누운 배관(4 cm)·rubble_slab(5 cm)는 바닥 문턱(FLOOR_TOP) 이하라 빠진다
     ])
 
 

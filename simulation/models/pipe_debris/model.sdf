@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<!-- 바닥에 누운 배관 3개(지름 4 cm, 길이 2.4 m, 진행 방향 x로 0.6 m 간격). 물리는 G3 파이프 코스와 같다(정적 원기둥, 기본 마찰).
+     높이 4 cm < elevation 장애물 문턱 0.15 m라 플래너는 피하지 않고 넘어간다. -->
+<sdf version="1.10">
+  <model name="pipe_debris">
+    <static>true</static>
+    <link name="link">
+      <collision name="pipe_0"><pose>-0.6 0 0.02 1.5708 0 0</pose><geometry><cylinder><radius>0.02</radius><length>2.4</length></cylinder></geometry></collision>
+      <collision name="pipe_1"><pose>0 0 0.02 1.5708 0 0</pose><geometry><cylinder><radius>0.02</radius><length>2.4</length></cylinder></geometry></collision>
+      <collision name="pipe_2"><pose>0.6 0 0.02 1.5708 0 0</pose><geometry><cylinder><radius>0.02</radius><length>2.4</length></cylinder></geometry></collision>
+      <visual name="pipe_0_v"><pose>-0.6 0 0.02 1.5708 0 0</pose><geometry><cylinder><radius>0.02</radius><length>2.4</length></cylinder></geometry>
+        <material><ambient>0.35 0.35 0.38 1</ambient><diffuse>0.55 0.55 0.6 1</diffuse></material></visual>
+      <visual name="pipe_1_v"><pose>0 0 0.02 1.5708 0 0</pose><geometry><cylinder><radius>0.02</radius><length>2.4</length></cylinder></geometry>
+        <material><ambient>0.35 0.35 0.38 1</ambient><diffuse>0.55 0.55 0.6 1</diffuse></material></visual>
+      <visual name="pipe_2_v"><pose>0.6 0 0.02 1.5708 0 0</pose><geometry><cylinder><radius>0.02</radius><length>2.4</length></cylinder></geometry>
+        <material><ambient>0.35 0.35 0.38 1</ambient><diffuse>0.55 0.55 0.6 1</diffuse></material></visual>
+    </link>
+  </model>
+</sdf>

@@ -116,6 +116,28 @@
       <name>rack_b</name>
       <pose>-5 -3 0.4 0 0 -0.4</pose>
     </include>
+    <!-- 넘어가는 험지: 순찰 직선 경로 위, 배관은 진행 방향에 수직(home→gauge_line1, gas_tank→home), 잔해판은 gauge_line2→gas_tank -->
+    <include>
+      <uri>model://pipe_debris</uri>
+      <name>debris_pipes_a</name>
+      <pose>-3 2.625 0 0 0 0.3588</pose>
+    </include>
+    <include>
+      <uri>model://rubble_slab</uri>
+      <name>rubble_slab</name>
+      <pose>0 1.25 0 0 0 -0.6629</pose>
+    </include>
+    <include>
+      <uri>model://pipe_debris</uri>
+      <name>debris_pipes_b</name>
+      <pose>2 -3.333 0 0 0 2.8706</pose>
+    </include>
+    <!-- 공장기계: 펌프·모터 스키드(남서쪽 구석, 순찰 경로에서 5 m 이상) -->
+    <include>
+      <uri>model://pump_skid</uri>
+      <name>pump_skid</name>
+      <pose>-9.5 -6.8 0 0 0 0</pose>
+    </include>
     <include>
       <uri>model://gauge</uri>
       <name>gauge_line1</name>

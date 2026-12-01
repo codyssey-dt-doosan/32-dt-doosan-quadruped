@@ -120,6 +120,12 @@
       <name>obstacle_2</name>
       <pose>-6 -0.5 0.25 0 0 0</pose>
     </include>
+    <!-- 넘어가는 험지: 순찰 경로를 가로지르는 배관 3개(지름 4 cm) -->
+    <include>
+      <uri>model://pipe_debris</uri>
+      <name>debris_pipes</name>
+      <pose>3 0 0 0 0 0</pose>
+    </include>
     <include>
       <uri>model://gauge</uri>
       <name>gauge_corridor</name>
