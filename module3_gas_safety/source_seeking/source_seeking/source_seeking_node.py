@@ -99,8 +99,10 @@ class SourceSeekingNode(Node):
             core.on_blocked()
             if self.drive_mode == "cmd_vel":
                 self.driver.start_recovery(t)
-        if target is not None:
+        if target is not None and core.claims_goal:
             self._publish_goal(target, x, y)
+        elif self.drive_mode == "goal":
+            self.pub_goal.publish(PoseStamped())   # frame_id "" = 비활성 계약 → 순찰 유지
         if self.pub_cmd:
             vx, wz = self.driver.command(t, x, y, yaw, target)
             cmd = Twist()

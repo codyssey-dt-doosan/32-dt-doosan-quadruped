@@ -46,3 +46,13 @@ def test_low_battery_returns_before_empty(tmp_path):
     assert ret.return_reason.startswith("battery")
     assert ret.state == "HOME"
     assert ret.battery > 0.0
+
+
+def test_goal_claimed_only_after_gas_detected():
+    core = SeekerCore(SeekerParams())
+    for i in range(20):   # 0 ppm: 나선 경유점은 내지만 순찰 goal은 가로채지 않는다
+        core.update(0.1 * i, 0.0, 0.0, 0.0, 0.0)
+    assert core.state == "SEARCH" and not core.claims_goal
+    for i in range(20, 60):
+        core.update(0.1 * i, 0.0, 0.0, 0.0, 50.0)
+    assert core.claims_goal

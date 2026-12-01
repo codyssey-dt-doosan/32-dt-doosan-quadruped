@@ -108,6 +108,11 @@ class SeekerCore:
             self._set("SEARCH", "start")
         return getattr(self, "_" + self.state.lower())()
 
+    @property
+    def claims_goal(self) -> bool:
+        """가스를 잡은 뒤(TRACK 이후)만 순찰 goal을 가로챈다. SEARCH 나선은 단독(cmd_vel) 시험용."""
+        return self.state not in ("WAIT", "SEARCH")
+
     def on_blocked(self) -> None:
         """주행 계층이 막힘을 알려 온다: 막힌 지점을 기억하고 상태별로 대응."""
         self.obstacle_pts.append((self.x + 0.6 * math.cos(self.yaw), self.y + 0.6 * math.sin(self.yaw)))
