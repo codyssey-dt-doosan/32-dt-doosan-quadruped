@@ -11,6 +11,9 @@ export const WORLDS = {
       { x: 8, y: 0.6, yaw: 0 },
       { x: -6, y: -0.5, yaw: 0 },
     ],
+    // 넘어가는 험지(pipe_debris 배관 3개 4 cm, rubble_slab 5 cm)와 공장기계(pump_skid)
+    terrain: [{ kind: "pipes", x: 3, y: 0, yaw: 0 }],
+    machines: [],
     gauges: [{ name: "gauge_corridor", x: 15, y: 1.55, z: 1.4 }],
     tanks: [],
     waypoints: [
@@ -27,6 +30,12 @@ export const WORLDS = {
       { x: 6, y: 4, yaw: 0.3 },
       { x: -5, y: -3, yaw: -0.4 },
     ],
+    terrain: [
+      { kind: "pipes", x: -3, y: 2.625, yaw: 0.3588 },
+      { kind: "slab", x: 0, y: 1.25, yaw: -0.6629 },
+      { kind: "pipes", x: 2, y: -3.333, yaw: 2.8706 },
+    ],
+    machines: [{ x: -9.5, y: -6.8, yaw: 0 }],
     gauges: [
       { name: "gauge_line1", x: 10, y: 8.7, z: 1.5 },
       { name: "gauge_line2", x: -8, y: 8.7, z: 1.5 },
@@ -46,14 +55,49 @@ export const WORLDS = {
     camera: [-18, -16, 16],
   },
   // unity/config/inspection_route.json (Unity Plant_Inspection ROS /odom 기준)
+  // 바닥이 두 층(복도 아래 0 m, 경사로 위 복도·공장 0.875 m) — unity/config/gazebo_layout.json 격자 측정값.
+  // 벽 높이(절대 z)는 simulation/scripts/unity_layout_to_sdf.py 둘레벽(복도 바닥+4 m, 공장 바닥+7 m)과 같다
   unity: {
-    size: [72, 18, 7],
-    origin: [33, -0.5],
-    obstacles: [
-      // Unity +Z = ROS +y(시계방향 각도 → ROS yaw 부호 반전). 위치는 unity/config/gazebo_layout.json 충돌 격자 중심
-      { x: 21, y: 1.2, yaw: -0.17 },
-      { x: 34, y: -0.4, yaw: 0.21 },
+    size: [74, 18.1, 8],
+    origin: [32.25, -0.55],
+    rooms: [
+      { x0: -4.5, x1: 7.93, y0: -1.25, y1: 2.35, z: 0 },
+      { x0: 7.93, x1: 12.19, y0: 0.7, y1: 2.35, z: 0 }, // 경사로 옆 계단 자리(근사: 아래층 바닥)
+      { x0: 12.19, x1: 44.0, y0: -1.25, y1: 2.35, z: 0.875 },
+      { x0: 44.0, x1: 69.0, y0: -9.6, y1: 8.5, z: 0.875 },
     ],
+    ramps: [{ x0: 7.93, x1: 12.19, y0: -0.9, y1: 0.7, z0: 0, z1: 0.875 }],
+    walls: [
+      [-4.5, 2.35, 44.0, 2.35, 4.875],
+      [-4.5, -1.25, 44.0, -1.25, 4.875],
+      [-4.5, -1.25, -4.5, 2.35, 4.875],
+      [44.0, 8.5, 69.0, 8.5, 7.875],
+      [44.0, -9.6, 69.0, -9.6, 7.875],
+      [69.0, -9.6, 69.0, 8.5, 7.875],
+      [44.0, -9.6, 44.0, -2.8, 7.875],
+      [44.0, 1.7, 44.0, 8.5, 7.875],
+    ],
+    obstacles: [
+      // Unity +Z = ROS +y(시계방향 각도 → ROS yaw 부호 반전). 위치·크기는 gazebo_layout.json 충돌 격자(팔레트 더미·탱크 설비)
+      { x: 21, y: 1.45, yaw: -0.17, size: [1.4, 1.5, 0.54] },
+      { x: 34, y: -0.4, yaw: 0.21, size: [1.4, 1.6, 0.36] },
+      { x: 48, y: -7.2, yaw: 0, size: [1.2, 1.4, 0.54] },
+      { x: 65, y: 5.05, yaw: 0, size: [1.6, 1.7, 0.36] },
+      { x: 56.25, y: 0.35, yaw: 0, size: [8.5, 3.7, 2.1] },
+    ],
+    // unity/DoosanReference/gazebo_extras.json과 같은 배치
+    terrain: [
+      { kind: "pipes", x: 3.5, y: 0.6, yaw: 0 },
+      { kind: "pipes", x: 18.5, y: 0.17, yaw: 0.038 },
+      { kind: "slab", x: 27.5, y: 0.51, yaw: 0.038 },
+      { kind: "pipes", x: 47.0, y: 0.5, yaw: -0.021 },
+      { kind: "pipes", x: 55.5, y: 3.66, yaw: 0.0713 },
+      { kind: "slab", x: 57.8, y: 3.83, yaw: 0.0713 },
+      { kind: "pipes", x: 64.53, y: -3.5, yaw: -1.7295 },
+      { kind: "pipes", x: 60.0, y: -6.59, yaw: 3.0881 },
+      { kind: "slab", x: 55.0, y: -6.32, yaw: 3.0881 },
+    ],
+    machines: [{ x: 67.3, y: 7.0, yaw: 0 }],
     gauges: [{ name: "Inspect_Gauges", x: 52.5, y: 1.8, z: 1.4 }],
     tanks: [{ x: 61.5, y: 0.7 }],
     plume: { x: 61.5, y: 0.7, sigma: 2.2, peak: 120 },
@@ -111,6 +155,16 @@ function makeLabel(text, color = "#e8eef4") {
   s.scale.set(2.4, 0.6, 1);
   s.renderOrder = 10;
   return s;
+}
+
+// (x, y) 자리 바닥 높이 — rooms·ramps가 있는 월드(unity)만 0이 아니다
+function floorZ(world, x, y) {
+  for (const r of world.ramps || []) {
+    if (x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1) return r.z0 + ((x - r.x0) / (r.x1 - r.x0)) * (r.z1 - r.z0);
+  }
+  let z = 0;
+  for (const r of world.rooms || []) if (x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1) z = Math.max(z, r.z);
+  return z;
 }
 
 // 플룸 가우시안을 바닥 텍스처로 그린다 (plume_sim 과 같은 식)
@@ -284,10 +338,31 @@ export class Twin3D {
     const [L, W, H] = w.size;
     const [ox, oy] = w.origin || [0, 0];
 
-    const floor = new THREE.Mesh(
-      new THREE.BoxGeometry(L, W, 0.1),
-      new THREE.MeshStandardMaterial({ color: COLORS.floor, roughness: 0.9 })
-    );
+    const fz = (x, y) => floorZ(w, x, y);
+    const floorMat = new THREE.MeshStandardMaterial({ color: COLORS.floor, roughness: 0.9 });
+    const wallMat = new THREE.MeshStandardMaterial({ color: COLORS.wall, transparent: true, opacity: 0.35 });
+    if (w.rooms) {
+      // 구간별 바닥(윗면 = r.z), 경사로 판, 높이가 다른 벽 구간
+      for (const r of w.rooms) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(r.x1 - r.x0, r.y1 - r.y0, r.z + 0.1), floorMat);
+        m.position.set((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2, (r.z - 0.1) / 2);
+        m.receiveShadow = true;
+        this.worldGroup.add(m);
+      }
+      for (const r of w.ramps || []) {
+        const dx = r.x1 - r.x0, dz = r.z1 - r.z0;
+        const m = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(dx, dz), r.y1 - r.y0, 0.1), floorMat);
+        m.position.set((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2, (r.z0 + r.z1) / 2 - 0.05);
+        m.rotation.y = -Math.atan2(dz, dx);
+        this.worldGroup.add(m);
+      }
+      for (const [x0, y0, x1, y1, top] of w.walls || []) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(Math.max(Math.abs(x1 - x0), 0.1), Math.max(Math.abs(y1 - y0), 0.1), top), wallMat);
+        m.position.set((x0 + x1) / 2, (y0 + y1) / 2, top / 2);
+        this.worldGroup.add(m);
+      }
+    } else {
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(L, W, 0.1), floorMat);
     floor.position.set(ox, oy, -0.05);
     floor.receiveShadow = true;
     this.worldGroup.add(floor);
@@ -306,7 +381,6 @@ export class Twin3D {
     this.worldGroup.add(grid);
 
     // 벽: 반투명 + 위쪽 시야 확보를 위해 높이 절반만 진하게
-    const wallMat = new THREE.MeshStandardMaterial({ color: COLORS.wall, transparent: true, opacity: 0.35 });
     const walls = [
       [L, 0.1, ox, oy + W / 2 + 0.05],
       [L, 0.1, ox, oy - W / 2 - 0.05],
@@ -318,16 +392,61 @@ export class Twin3D {
       m.position.set(x, y, H / 2);
       this.worldGroup.add(m);
     }
+    }
 
     for (const o of w.obstacles) {
+      const [sx, sy, sz] = o.size || [0.6, 0.4, 0.8];
       const m = new THREE.Mesh(
-        new THREE.BoxGeometry(0.6, 0.4, 0.8),
+        new THREE.BoxGeometry(sx, sy, sz),
         new THREE.MeshStandardMaterial({ color: COLORS.obstacle })
       );
-      m.position.set(o.x, o.y, 0.4);
+      m.position.set(o.x, o.y, fz(o.x, o.y) + sz / 2);
       m.rotation.z = o.yaw;
       m.castShadow = m.receiveShadow = true;
       this.worldGroup.add(m);
+    }
+
+    const debrisMat = new THREE.MeshStandardMaterial({ color: COLORS.obstacle, metalness: 0.5, roughness: 0.5 });
+    for (const d of w.terrain || []) {
+      const g = new THREE.Group();
+      if (d.kind === "pipes") {
+        for (const px of [-0.6, 0, 0.6]) {
+          const p = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 2.4, 12), debrisMat);
+          p.position.set(px, 0, 0.02); // CylinderGeometry 축 = y → 모델 y축으로 누운 배관
+          g.add(p);
+        }
+      } else {
+        const slab = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.2, 0.05), debrisMat);
+        slab.position.z = 0.025;
+        g.add(slab);
+      }
+      g.position.set(d.x, d.y, fz(d.x, d.y));
+      g.rotation.z = d.yaw;
+      this.worldGroup.add(g);
+    }
+
+    for (const mc of w.machines || []) {
+      const g = new THREE.Group();
+      const parts = [
+        [new THREE.BoxGeometry(1.8, 0.9, 0.15), 0x3a3a3a, 0, 0.075],
+        [new THREE.BoxGeometry(0.8, 0.55, 0.55), 0x2659b3, -0.4, 0.425],
+        [new THREE.BoxGeometry(0.1, 0.6, 1.2), 0xbfad26, -0.85, 0.75],
+      ];
+      for (const [geo, color, x, z] of parts) {
+        const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color }));
+        m.position.set(x, 0, z);
+        g.add(m);
+      }
+      for (const [r, h, z, color] of [[0.3, 0.6, 0.45, 0xb32626], [0.08, 1.2, 1.35, 0x9a9a9e]]) {
+        const c = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 24), new THREE.MeshStandardMaterial({ color }));
+        c.rotation.x = Math.PI / 2; // 세로 원기둥(z축)
+        c.position.set(0.45, 0, z);
+        g.add(c);
+      }
+      g.position.set(mc.x, mc.y, fz(mc.x, mc.y));
+      g.rotation.z = mc.yaw;
+      g.traverse((o) => { o.castShadow = o.receiveShadow = true; });
+      this.worldGroup.add(g);
     }
 
     for (const t of w.tanks) {
@@ -336,7 +455,7 @@ export class Twin3D {
         new THREE.MeshStandardMaterial({ color: COLORS.tank, metalness: 0.4, roughness: 0.4 })
       );
       m.rotation.x = Math.PI / 2;
-      m.position.set(t.x, t.y, 0.75);
+      m.position.set(t.x, t.y, fz(t.x, t.y) + 0.75);
       m.castShadow = true;
       this.worldGroup.add(m);
     }
@@ -347,10 +466,11 @@ export class Twin3D {
         new THREE.BoxGeometry(0.35, 0.04, 0.35),
         new THREE.MeshStandardMaterial({ color: COLORS.gauge, emissive: 0x000000 })
       );
-      g.position.set(gdef.x, gdef.y, gdef.z);
+      const gz = fz(gdef.x, gdef.y) + gdef.z; // z = 바닥 위 높이
+      g.position.set(gdef.x, gdef.y, gz);
       this.worldGroup.add(g);
       const lbl = makeLabel(gdef.name, "#8b9aab");
-      lbl.position.set(gdef.x, gdef.y - 0.3, gdef.z + 0.6);
+      lbl.position.set(gdef.x, gdef.y - 0.3, gz + 0.6);
       this.worldGroup.add(lbl);
       this.gaugeMeshes.push({ def: gdef, mesh: g });
     }
@@ -360,7 +480,7 @@ export class Twin3D {
         new THREE.PlaneGeometry(L, W),
         new THREE.MeshBasicMaterial({ map: plumeTexture(w), transparent: true, depthWrite: false })
       );
-      p.position.set(ox, oy, 0.01);
+      p.position.set(ox, oy, fz(w.plume.x, w.plume.y) + 0.01);
       this.worldGroup.add(p);
     }
 
@@ -369,13 +489,14 @@ export class Twin3D {
     const pts = [];
     for (const wp of w.waypoints) {
       const d = new THREE.Mesh(new THREE.CircleGeometry(0.2, 24), wpMat);
-      d.position.set(wp.x, wp.y, 0.015);
+      const wz = fz(wp.x, wp.y);
+      d.position.set(wp.x, wp.y, wz + 0.015);
       this.worldGroup.add(d);
       const lbl = makeLabel(wp.name, "#8b9aab");
-      lbl.position.set(wp.x, wp.y, 0.6);
+      lbl.position.set(wp.x, wp.y, wz + 0.6);
       lbl.scale.multiplyScalar(0.7);
       this.worldGroup.add(lbl);
-      pts.push(new THREE.Vector3(wp.x, wp.y, 0.02));
+      pts.push(new THREE.Vector3(wp.x, wp.y, wz + 0.02));
     }
     pts.push(pts[0].clone());
     const route = new THREE.Line(
@@ -402,14 +523,14 @@ export class Twin3D {
   }
 
   setPose(x, y, z, yaw) {
-    this.robot.position.set(x, y, Math.max(0, z - 0.4));
+    this.robot.position.set(x, y, Math.max(floorZ(this.world, x, y), z - 0.4)); // 목업(odom z 0.4 고정)도 위층 바닥 위
     this.robot.rotation.z = yaw;
     const last = this.trailPts[this.trailPts.length - 1];
     if (!last || Math.hypot(last[0] - x, last[1] - y) > 0.05) {
       if (this.trailPts.length >= 2000) this.trailPts.shift();
       this.trailPts.push([x, y]);
       const arr = this.trailGeom.attributes.position.array;
-      this.trailPts.forEach(([px, py], i) => arr.set([px, py, 0.03], i * 3));
+      this.trailPts.forEach(([px, py], i) => arr.set([px, py, floorZ(this.world, px, py) + 0.03], i * 3));
       this.trailGeom.attributes.position.needsUpdate = true;
       this.trailGeom.setDrawRange(0, this.trailPts.length);
     }
@@ -426,7 +547,7 @@ export class Twin3D {
 
   setGoal(kind, x, y) {
     const g = this.goals[kind];
-    g.position.set(x, y, 0);
+    g.position.set(x, y, floorZ(this.world, x, y));
     g.visible = true;
   }
 
