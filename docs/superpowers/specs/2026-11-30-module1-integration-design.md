@@ -77,6 +77,12 @@
   - fall_recovery는 `mode:=joint`다.
   - 런치 배선 테스트 3개를 추가했다.
 - corridor 순찰(RTF 0.5): 3/3 완주, sim 202.0·195.0·184.5 s, 전도 0, gait 전환 0, 경사 감속 0%.
+- factory 순찰(2026-12-01): 3/3 완주 sim 189.0·188.0·192.5 s, 전도 1·1·2. 넘어질 때마다 관절 기립으로 복구했다.
+  - 원인은 ROS 서보 루프 지연이다. 서보 콜백이 벽시계로 74~193 ms 멈춘 동안 gz는 sim 19~33 ms를 진행했고, 그 사이 토크가 고정돼 스윙 다리가 발진했다.
+  - 서보 스톨 비율(> 20 ms 창)은 corridor 0.4~1.0%, factory 4.8~7.4%였다. 같은 설정에서도 호스트 부하에 따라 0.3~54%로 흔들렸고, 스톨 1.5% 이하 회차는 모두 전도 0이었다.
+  - 효과가 없어 되돌린 대조: foothold 끔, v_max 0.4, calf 스윙 게인, camera·thermal 제거, `/clock`·`/joint_states`·`/imu` 전용 브리지, 그림자 끔.
+  - 남은 후보는 gz `JointPositionController` 감쇠(d 1.0, 지연 0)다. 예비 결과(스톨 18~23%에서 전도 1·3·3)만 있어 코드는 보류했다.
+  - 같이 고친 것: `full_system`에 `foothold` 인자를 추가했고(기본 true), 기립 직후 sensor hold가 영구 정지하던 것을 고쳤다(`d29d0da`).
 - 검토에서 남긴 것:
   - unity_plant 경사로는 `traversability:=true`가 있어야 지나간다.
   - walk 모드의 `speed_schedule`은 켜짐으로 고정된다.
