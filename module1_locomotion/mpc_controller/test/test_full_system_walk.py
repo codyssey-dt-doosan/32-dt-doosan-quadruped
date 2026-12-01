@@ -74,3 +74,10 @@ def test_velocity_default_unchanged():
 def test_unknown_locomotion_rejected():
     with pytest.raises(ValueError):
         setup(locomotion="bogus")
+
+
+@pytest.mark.parametrize("locomotion", ["velocity", "walk"])
+def test_source_seeking_mode_not_leaked_from_fall_recovery(locomotion):
+    """fall_recovery가 선언한 mode(set_pose|joint)가 source_seeking mode로 새던 것 — hybrid를 명시해 넘긴다."""
+    ctx, ents = setup(locomotion=locomotion, inspection="false", gas_safety="true")
+    assert includes(ctx, ents)["source_seeking.launch.py"]["mode"] == "hybrid"

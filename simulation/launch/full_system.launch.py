@@ -141,6 +141,8 @@ def _launch_setup(context, *args, **kwargs):
         "v_max": v_max,
         "speed_schedule": speed_schedule,
     }
+    # include는 스코프가 없어 fall_recovery의 "mode"(set_pose|joint)가 전역에 남는다 → source_seeking "mode"로 새지 않게 명시
+    module_extra["source_seeking"] = {"mode": "hybrid"}
     module_launches = [
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
