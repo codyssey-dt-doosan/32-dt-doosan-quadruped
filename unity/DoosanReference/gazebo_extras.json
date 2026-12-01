@@ -1,0 +1,15 @@
+{
+  "note": "unity_plant 추가 모델(odom 좌표, yaw rad = 진행 방향 — 배관은 진행에 수직으로 눕는다). simulation/scripts/unity_layout_to_sdf.py가 include로 넣고(z = 격자 바닥), Unity 미러(GazeboExtrasMirror)가 같은 자리에 충돌체 없는 도형으로 그린다. 과제 맵 최소 조건(복도 험지 3·공장 험지 5·공장기계 1)용 — 넘어가는 험지는 walk 기준 배관 4 cm·잔해판 5 cm.",
+  "models": [
+    {"kind": "pipe_debris", "name": "debris_c1", "x": 3.50, "y": 0.60, "yaw": 0.0},
+    {"kind": "pipe_debris", "name": "debris_c2", "x": 18.50, "y": 0.17, "yaw": 0.0380},
+    {"kind": "rubble_slab", "name": "rubble_c3", "x": 27.50, "y": 0.51, "yaw": 0.0380},
+    {"kind": "pipe_debris", "name": "debris_f1", "x": 47.00, "y": 0.50, "yaw": -0.0210},
+    {"kind": "pipe_debris", "name": "debris_f2", "x": 55.50, "y": 3.66, "yaw": 0.0713},
+    {"kind": "rubble_slab", "name": "rubble_f3", "x": 57.80, "y": 3.83, "yaw": 0.0713},
+    {"kind": "pipe_debris", "name": "debris_f4", "x": 64.53, "y": -3.50, "yaw": -1.7295},
+    {"kind": "pipe_debris", "name": "debris_f5", "x": 60.00, "y": -6.59, "yaw": 3.0881},
+    {"kind": "rubble_slab", "name": "rubble_f6", "x": 55.00, "y": -6.32, "yaw": 3.0881},
+    {"kind": "pump_skid", "name": "pump_skid", "x": 67.30, "y": 7.00, "yaw": 0.0}
+  ]
+}

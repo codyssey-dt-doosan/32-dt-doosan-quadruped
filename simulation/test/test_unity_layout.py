@@ -116,3 +116,38 @@ def test_non_rectangular_slope_stays_pillars():
     assert ramps == []
     assert '<collision name="ramp_' not in sdf
     assert sdf.count('<collision name="step_') > 1
+
+
+def test_outer_walls_reach_room_height_but_island_machine_stays_low():
+    """둘레벽(가장자리와 이어진 벽)은 바닥 + CORRIDOR_H, 바닥에 둘러싸인 설비 벽은 WALL_H(과제 맵 최소 높이)."""
+    a = np.zeros((7, 7), dtype=int)
+    a[[0, -1], :] = WALL
+    a[:, [0, -1]] = WALL
+    a[3, 3] = WALL  # 가운데 설비
+    lay = _layout(a)
+    h, wall, void = ul.load_grid(lay)
+    cls, base = ul.classify(h, wall, void)
+    assert ul.outer_walls(cls).sum() == 24 and not ul.outer_walls(cls)[3, 3]
+    sizes = [_pose_size(ul.world_sdf(lay, h, cls, base), f"wall_{n}")[1][2] for n in range(5)]
+    assert sorted(sizes) == [ul.WALL_H] + [ul.CORRIDOR_H] * 4  # origin_x -0.15 < FACTORY_X0 → 복도 구간
+
+
+def test_extras_include_on_grid_floor_height_and_reject_walls():
+    lay = _layout([[0, 0, 0], [0, 400, 0], [0, 0, WALL]])
+    h, wall, void = ul.load_grid(lay)
+    cls, base = ul.classify(h, wall, void)
+    sdf = ul.world_sdf(lay, h, cls, base, extras=[{"kind": "pipe_debris", "name": "d1", "x": 0.0, "y": 0.0, "yaw": 0.5}])
+    assert "<uri>model://pipe_debris</uri>" in sdf and "<pose>0.000 0.000 0.400 0 0 0.5000</pose>" in sdf
+    import pytest
+    with pytest.raises(ValueError):
+        ul.world_sdf(lay, h, cls, base, extras=[{"kind": "pipe_debris", "name": "bad", "x": 0.1, "y": 0.1}])
+
+
+def test_extras_rejected_on_ramp():
+    lay = _ramp_layout()
+    h, wall, void = ul.load_grid(lay)
+    ramps = ul.find_ramps(h, ~(wall | void), lay["resolution"])
+    cls, base = ul.classify(h, wall, void, ramps)
+    import pytest
+    with pytest.raises(ValueError):  # 경사로 셀은 cls 0이라 z가 판 속(base)에 묻힌다
+        ul.world_sdf(lay, h, cls, base, ramps, extras=[{"kind": "rubble_slab", "name": "r", "x": 2.0, "y": 0.45}])

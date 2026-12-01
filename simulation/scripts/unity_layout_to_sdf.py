@@ -16,7 +16,10 @@ import numpy as np
 
 STEP = 0.02      # 기둥 높이 양자화(m) — 경사로는 find_ramps가 판으로 바꿔 이 양자화를 타지 않는다
 FLAT = 0.02      # 이 높이 이하는 바닥판으로 충분
-WALL_H = 3.0     # 벽·기계 박스 높이(m, 바닥 기준)
+WALL_H = 3.0     # 섬처럼 떨어진 벽·기계 박스 높이(m, 바닥 기준)
+# 과제 맵 최소 높이(복도 4 m·공장 7 m): 격자 가장자리(바깥)와 이어진 둘레벽·칸막이를 구간 바닥(중앙값) 위 이 높이까지 세운다
+CORRIDOR_H, FACTORY_H = 4.0, 7.0
+FACTORY_X0 = 44.0  # 이 odom x부터 공장 — 격자 x 44.0 열이 공장 서벽(복도 끝 문)
 SPAWN_Z = 0.4    # 다른 월드와 같은 스폰 높이(바닥 위)
 RISE = 0.03      # 얕은 구멍 판정: 양쪽 바닥이 이만큼 이상 높을 때
 SIMILAR = 0.1    # 그 양쪽 바닥끼리의 높이 차 허용
@@ -127,6 +130,23 @@ def classify(heights, wall, void, ramps=()):
     return cls, base
 
 
+def outer_walls(cls):
+    """벽 셀(-1) 중 격자 가장자리와 벽으로 이어진 것(둘레벽·칸막이·바깥 빈 곳). 바닥에 둘러싸인 설비 벽은 False."""
+    wall = cls == -1
+    ext = np.zeros_like(wall)
+    ext[[0, -1], :], ext[:, [0, -1]] = wall[[0, -1], :], wall[:, [0, -1]]
+    while True:
+        grown = ext.copy()
+        grown[1:, :] |= ext[:-1, :]
+        grown[:-1, :] |= ext[1:, :]
+        grown[:, 1:] |= ext[:, :-1]
+        grown[:, :-1] |= ext[:, 1:]
+        grown &= wall
+        if (grown == ext).all():
+            return ext
+        ext = grown
+
+
 def merge_rects(cls, value):
     """같은 클래스 셀을 축정렬 직사각형으로 탐욕 병합. (i0, j0, w, h) 목록 — 합집합이 정확히 그 셀들."""
     todo = cls == value
@@ -171,7 +191,8 @@ def _ramp_box(n, r, ox, oy, res, base):
     return _box(f"ramp_{n}", cx, (y0 + y1) / 2, cz, length, y1 - y0, thick, (0.55, 0.52, 0.48), pitch=-th)
 
 
-def world_sdf(layout: dict, heights, cls, base: float = 0.0, ramps=()) -> str:
+def world_sdf(layout: dict, heights, cls, base: float = 0.0, ramps=(), extras=()) -> str:
+    """extras: [{kind, name, x, y, yaw}] — model://kind include, z는 그 자리 격자 바닥 높이."""
     res, ox, oy = layout["resolution"], layout["origin_x"], layout["origin_y"]
     ny, nx = cls.shape
 
@@ -182,9 +203,20 @@ def world_sdf(layout: dict, heights, cls, base: float = 0.0, ramps=()) -> str:
     x, y, sx, sy = center(0, 0, nx, ny)
     parts.append(_box("floor", x, y, base - 0.05, sx, sy, 0.1, (0.45, 0.45, 0.48)))
     parts += [_ramp_box(n, r, ox, oy, res, base) for n, r in enumerate(ramps)]
-    for n, (i, j, w, h) in enumerate(merge_rects(cls, -1)):
-        x, y, sx, sy = center(i, j, w, h)
-        parts.append(_box(f"wall_{n}", x, y, base + WALL_H / 2, sx, sy, WALL_H, (0.72, 0.74, 0.78)))
+    floor = cls >= 0
+    factory = (ox + (np.arange(nx) + 0.5) * res >= FACTORY_X0)[None, :].repeat(ny, axis=0)
+    walls = np.where(outer_walls(cls), np.where(factory, -3, -2), cls)  # -1 설비, -2 복도 둘레, -3 공장 둘레
+    tops = {-1: base + WALL_H}
+    for v, region, hgt in ((-2, ~factory, CORRIDOR_H), (-3, factory, FACTORY_H)):
+        lvl = heights[floor & region]
+        tops[v] = (float(np.median(lvl)) if lvl.size else 0.0) + hgt
+    n = 0
+    for v in (-1, -2, -3):
+        top = max(tops[v], base + WALL_H)
+        for i, j, w, h in merge_rects(walls, v):
+            x, y, sx, sy = center(i, j, w, h)
+            parts.append(_box(f"wall_{n}", x, y, (base + top) / 2, sx, sy, top - base, (0.72, 0.74, 0.78)))
+            n += 1
     n = 0
     for k in sorted(set(cls[cls > 0].tolist())):
         hz = k * STEP
@@ -196,6 +228,19 @@ def world_sdf(layout: dict, heights, cls, base: float = 0.0, ramps=()) -> str:
     i0, j0 = int((0 - ox) / res), int((0 - oy) / res)
     spawn_z = (heights[j0, i0] if 0 <= i0 < nx and 0 <= j0 < ny else 0.0) + SPAWN_Z
     body = "\n".join(parts)
+    incs = []
+    for e in extras:
+        i, j = int((e["x"] - ox) / res), int((e["y"] - oy) / res)
+        if not (0 <= i < nx and 0 <= j < ny) or cls[j, i] < 0 or any(r["cells"][j, i] for r in ramps):
+            raise ValueError(f"추가 모델 {e['name']}: ({e['x']}, {e['y']})가 평평한 바닥이 아님(벽·경사로)")
+        z = base + max(int(cls[j, i]), 0) * STEP
+        incs.append(f"""    <include>
+      <uri>model://{e['kind']}</uri>
+      <name>{e['name']}</name>
+      <pose>{e['x']:.3f} {e['y']:.3f} {z:.3f} 0 0 {float(e.get('yaw', 0.0)):.4f}</pose>
+    </include>
+""")
+    extra_inc = "".join(incs)
     return f"""<?xml version="1.0"?>
 <sdf version="1.10">
   <!-- Unity 발전소(Plant_GazeboMirror) 배치에서 생성 — simulation/scripts/unity_layout_to_sdf.py. 손으로 고치지 않는다. -->
@@ -231,7 +276,7 @@ def world_sdf(layout: dict, heights, cls, base: float = 0.0, ramps=()) -> str:
       </link>
     </model>
 
-    <include>
+{extra_inc}    <include>
       <uri>model://go2</uri>
       <name>go2</name>
       <pose>0 0 {spawn_z:.3f} 0 0 0</pose>
@@ -258,6 +303,8 @@ def main(argv=None) -> int:
     ap.add_argument("--route", type=Path, default=root / "unity/config/inspection_route.json")
     ap.add_argument("--world-out", type=Path, default=root / "simulation/worlds/unity_plant.sdf")
     ap.add_argument("--waypoints-out", type=Path, default=root / "module2_inspection/patrol_path/config/waypoints_unity_plant.yaml")
+    ap.add_argument("--extras", type=Path, default=root / "unity/DoosanReference/gazebo_extras.json",
+                    help="추가 모델(험지·공장기계) — Unity 미러도 같은 파일을 읽는다. 없으면 건너뜀")
     a = ap.parse_args(argv)
 
     layout = json.loads(a.layout.read_text())
@@ -267,7 +314,8 @@ def main(argv=None) -> int:
     heights = filled
     ramps = find_ramps(heights, ~(wall | void), layout["resolution"])
     cls, base = classify(heights, wall, void, ramps)
-    a.world_out.write_text(world_sdf(layout, heights, cls, base, ramps))
+    extras = json.loads(a.extras.read_text())["models"] if a.extras.exists() else []
+    a.world_out.write_text(world_sdf(layout, heights, cls, base, ramps, extras))
     a.waypoints_out.write_text(waypoints_yaml(json.loads(a.route.read_text())))
     raised = cls > 0
     print(f"grid {layout['nx']}x{layout['ny']} @ {layout['resolution']} m | 벽 {int((cls == -1).sum())} 셀 "
