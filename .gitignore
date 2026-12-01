@@ -40,6 +40,9 @@ docs/captures/*.png
 docs/captures/*.jpg
 !docs/captures/unity-gas-map.jpg
 !docs/captures/unity-native-gauges.jpg
+!docs/captures/corridor.png
+!docs/captures/factory.png
+!docs/captures/monitoring.png
 
 # Gazebo
 .gazebo/
