@@ -77,6 +77,14 @@ def _pose(el) -> tuple:
     return v[0], v[1], v[2], v[4], v[5]
 
 
+def _lying(el) -> bool:
+    """collision pose의 roll·pitch가 ±90° 근처 — 누운 원기둥(바닥의 배관 등)."""
+    p = el.find("pose")
+    v = [float(t) for t in (p.text or "").split()] if p is not None else []
+    v += [0.0] * (6 - len(v))
+    return abs(math.sin(v[3])) > 0.7 or abs(math.sin(v[4])) > 0.7
+
+
 def _compose(parent: tuple, child: tuple) -> tuple:
     px, py, pz, _, pyaw = parent
     cx, cy, cz, cpitch, cyaw = child
@@ -98,7 +106,10 @@ def _collisions(model_el, model_pose: tuple, name: str) -> list:
                 o = Obstacle(oname, "box", x, y, yaw, sx, sy, 0.0, z - sz / 2, z + sz / 2)
             elif cyl is not None:
                 r, length = float(cyl.findtext("radius")), float(cyl.findtext("length"))
-                o = Obstacle(oname, "cylinder", x, y, 0.0, 0.0, 0.0, r, z - length / 2, z + length / 2)
+                if _lying(col):   # 누운 원기둥: 높이 z ± r, 바닥 면적은 길이를 지름으로 덮는 원
+                    o = Obstacle(oname, "cylinder", x, y, 0.0, 0.0, 0.0, length / 2, z - r, z + r)
+                else:
+                    o = Obstacle(oname, "cylinder", x, y, 0.0, 0.0, 0.0, r, z - length / 2, z + length / 2)
             else:
                 continue                                    # mesh 등은 지금 맵에 없음
             if o.z_max > FLOOR_TOP:
