@@ -50,14 +50,14 @@ ros2 run source_seeking plot_run /tmp/gas_run --world factory         # 노드 �
 | `/gas/wind` | `geometry_msgs/Vector3Stamped` (월드 좌표 m/s) | plume_sim → source_seeking |
 | `/gas/field`, `/gas/markers` | `OccupancyGrid`, `MarkerArray` | plume_sim → RViz (농도 지도, 실제 누출원) |
 | `/battery` | `sensor_msgs/BatteryState` (0..1) | battery_sim → return_to_home |
-| `/source_seeking/goal` | `geometry_msgs/PoseStamped` | source_seeking → (goal 선택기) → mpc_controller |
+| `/source_seeking/goal` | `geometry_msgs/PoseStamped` | source_seeking → mpc_controller `goal_topics` |
 | `/source_seeking/state` | `std_msgs/String` `"상태 \| 이유 \| 농도"` | source_seeking → return_to_home, 관제 |
 | `/source_seeking/source` | `geometry_msgs/PointStamped` | source_seeking → 관제 (누출원 추정 위치) |
-| `/return_to_home/goal` | `geometry_msgs/PoseStamped` | return_to_home → (goal 선택기) → mpc_controller |
+| `/return_to_home/goal` | `geometry_msgs/PoseStamped` | return_to_home → mpc_controller `goal_topics` |
 | `/return_to_home/status` | `std_msgs/String` `"IDLE\|RETURNING\|HOME \| 이유 \| 배터리/기준 \| 집까지"` | return_to_home → source_seeking, 관제 |
 | `/mission/status` | `std_msgs/String` | return_to_home → 상태 전환 알림. `"return_home"`이 들어오면 복귀 시작 |
 
-> **통합 시 필요한 것**: 지금 `mpc_controller`는 `goal_topic` 하나(`/patrol/goal`)만 따른다. 순찰 중 가스 감지 → `/source_seeking/goal`, 복귀 중 → `/return_to_home/goal`로 바꿔 주는 **goal 선택기(mux)** 가 필요하다(모듈 1·2와 협의). 그전까지는 `drive_mode:=cmd_vel`로 모듈 3 단독 시험을 하거나, `mpc_controller`의 `goal_topic` 파라미터를 `/source_seeking/goal`로 바꿔 쓴다.
+> **통합(goal 우선순위)**: `mpc_controller`는 `goal_topics`(`/return_to_home/goal` > `/source_seeking/goal` > `/patrol/goal`)를 받아 앞에서부터 frame_id가 비어 있지 않고 1 s 안에 들어온 첫 goal을 따른다. 빈 `frame_id`는 비활성이라, `source_seeking`은 가스를 잡은 뒤(TRACK 이후)에만 goal을 내고 SEARCH 중엔 빈 goal을 낸다(`04ed750`). `full_system.launch.py`는 `source_seeking`에 `mode:=hybrid`를 명시한다(`5082104`, fall_recovery `mode` 인자가 새지 않게). 모듈 3만 시험할 땐 `drive_mode:=cmd_vel`을 쓴다.
 
 ## 알고리즘
 
