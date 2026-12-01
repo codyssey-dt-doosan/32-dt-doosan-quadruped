@@ -29,7 +29,7 @@ class GaugeOcrNode(Node):
         self.declare_parameter("world", "corridor")
         self.declare_parameter("world_file", "")          # 비우면 설치된 simulation 패키지에서 찾음
         self.declare_parameter("models_path", "")
-        self.declare_parameter("locomotion", "velocity")  # velocity | legged → 몸통 높이
+        self.declare_parameter("locomotion", "velocity")  # velocity | legged | walk → 몸통 높이
         self.declare_parameter("phi_min", 225.0)
         self.declare_parameter("sweep", 270.0)
         self.declare_parameter("v_min", 0.0)

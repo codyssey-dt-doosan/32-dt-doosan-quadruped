@@ -32,7 +32,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="게이지 점검 위치 계산")
     ap.add_argument("--world", default="factory")
     ap.add_argument("--sim-share", default="", help="simulation 폴더 (없으면 설치된 패키지)")
-    ap.add_argument("--locomotion", default="velocity", choices=("velocity", "legged"))
+    ap.add_argument("--locomotion", default="velocity", choices=("velocity", "legged", "walk"))
     ap.add_argument("--margin-deg", type=float, default=5.0)
     ap.add_argument("--arrive-tol", type=float, default=0.4)
     ap.add_argument("--robot-radius", type=float, default=0.35)

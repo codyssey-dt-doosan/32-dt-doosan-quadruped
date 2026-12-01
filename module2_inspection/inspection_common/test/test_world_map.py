@@ -90,5 +90,6 @@ def test_world_without_gauges(tmp_path):
 def test_body_height_for():
     assert body_height_for("velocity") == 0.4
     assert body_height_for("legged") == 0.295
+    assert body_height_for("walk") == 0.30
     with pytest.raises(ValueError):
         body_height_for("wheels")

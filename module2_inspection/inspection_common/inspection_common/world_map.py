@@ -10,6 +10,7 @@ import xml.etree.ElementTree as ET
 
 VELOCITY_BODY_HEIGHT = 0.4      # worlds/*.sdf의 go2 include z
 LEGGED_BODY_HEIGHT = 0.295      # mpc_controller balance_node "height"
+WALK_BODY_HEIGHT = 0.30         # mpc_controller walk_node "height"
 FLOOR_TOP = 0.05                # 윗면이 이보다 낮으면 바닥으로 보고 장애물에서 뺀다
 ROBOT_MODELS = ("go2",)
 
@@ -177,7 +178,7 @@ def resolve_world(world: str, world_file: str = "", models_dir: str = "",
 
 
 def body_height_for(locomotion: str) -> float:
-    heights = {"velocity": VELOCITY_BODY_HEIGHT, "legged": LEGGED_BODY_HEIGHT}
+    heights = {"velocity": VELOCITY_BODY_HEIGHT, "legged": LEGGED_BODY_HEIGHT, "walk": WALK_BODY_HEIGHT}
     if locomotion not in heights:
-        raise ValueError(f"locomotion은 velocity | legged (받은 값: {locomotion})")
+        raise ValueError(f"locomotion은 velocity | legged | walk (받은 값: {locomotion})")
     return heights[locomotion]
