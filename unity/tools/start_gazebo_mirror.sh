@@ -19,6 +19,7 @@ SENSOR_PROFILE="${SENSOR_PROFILE:-balanced}"
 V_MAX="${V_MAX:-0.8}"  # Stability first; override only after testing the terrain.
 PLANNER="${PLANNER:-heading_scan}"
 SPEED_SCHEDULE="${SPEED_SCHEDULE:-true}"
+PATROL_REPEAT="${PATROL_REPEAT:-false}"
 CLOCK_HZ="${CLOCK_HZ:-200}"
 if [[ ! "$CLOCK_HZ" =~ ^[0-9]+$ ]] || (( CLOCK_HZ > 1000 )); then
   echo 'CLOCK_HZ must be an integer from 0 to 1000' >&2
@@ -57,7 +58,7 @@ if [ "$MODE" = "walk" ]; then
 else
   echo "=== Starting Gazebo Headless + Full System 12-DoF Legged ($PLANNER, world=$WORLD) ==="
   ros2 launch simulation full_system.launch.py gui:=false locomotion:=legged inspection:=false gas_safety:=false "world:=$WORLD" "traversability:=$TRAV" \
-    "sensor_profile:=$SENSOR_PROFILE" "v_max:=$V_MAX" "planner:=$PLANNER" "speed_schedule:=$SPEED_SCHEDULE" "clock_topic:=$CLOCK_TOPIC" &
+    "sensor_profile:=$SENSOR_PROFILE" "v_max:=$V_MAX" "planner:=$PLANNER" "speed_schedule:=$SPEED_SCHEDULE" "clock_topic:=$CLOCK_TOPIC" "patrol_repeat:=$PATROL_REPEAT" &
 fi
 GZ_PID=$!
 

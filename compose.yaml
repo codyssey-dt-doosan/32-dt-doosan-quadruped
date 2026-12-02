@@ -27,5 +27,6 @@ services:
       SPEED_SCHEDULE:
       LP_NUM_THREADS:
       CLOCK_HZ:
+      PATROL_REPEAT:
       PLANNER:
     command: [bash, /workspace/unity/tools/start_gazebo_mirror.sh]

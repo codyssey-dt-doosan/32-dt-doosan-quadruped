@@ -143,6 +143,7 @@ def _launch_setup(context, *args, **kwargs):
         "traversability": traversability,
         "v_max": v_max,
         "speed_schedule": speed_schedule,
+        "patrol_repeat": LaunchConfiguration("patrol_repeat").perform(context),
     }
     # include는 스코프가 없어 fall_recovery의 "mode"(set_pose|joint)가 전역에 남는다 → source_seeking "mode"로 새지 않게 명시
     module_extra["source_seeking"] = {"mode": "hybrid"}
@@ -220,6 +221,7 @@ def generate_launch_description() -> LaunchDescription:
                 description="locomotion:=walk만: 시뮬 실시간 비율(실측은 0.5 — 부하에 IMU·QP 지연이 덜 섞임)",
             ),
             DeclareLaunchArgument("v_max", default_value="0.5", description="mpc_controller 전진 속도 상한(m/s)"),
+            DeclareLaunchArgument("patrol_repeat", default_value="true", description="Home 도착 후 순찰 반복"),
             DeclareLaunchArgument("clock_topic", default_value="/clock", description="Gazebo clock 출력 토픽"),
             DeclareLaunchArgument(
                 "sensor_profile", default_value="full",

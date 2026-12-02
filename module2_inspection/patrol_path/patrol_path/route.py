@@ -4,7 +4,7 @@ import math
 
 
 class PatrolRoute:
-    def __init__(self, waypoints, arrival_radius=0.4):
+    def __init__(self, waypoints, arrival_radius=0.4, repeat=True):
         if not waypoints:
             raise ValueError("순찰 경로에는 최소 한 개의 웨이포인트가 필요합니다")
         if not math.isfinite(arrival_radius) or arrival_radius <= 0:
@@ -19,6 +19,15 @@ class PatrolRoute:
         self.index = 0
         self.dwell_until = None
         self.hold_position = None
+        self.repeat = repeat
+        self.completed = False
+
+    def advance(self):
+        if not self.repeat and self.index == len(self.waypoints) - 1:
+            self.completed = True
+        else:
+            self.index = (self.index + 1) % len(self.waypoints)
+        self.suspend()
 
     def suspend(self):
         # 위치 수신이 끊긴 시간은 점검 시간으로 세지 않는다.
@@ -27,11 +36,12 @@ class PatrolRoute:
 
     def step(self, position, now):
         wp = self.waypoints[self.index]
+        if self.completed:
+            return (float(wp["x"]), float(wp["y"])), wp, "complete"
         if self.dwell_until is not None:
             if now < self.dwell_until:
                 return self.hold_position, wp, "dwell"
-            self.index = (self.index + 1) % len(self.waypoints)
-            self.suspend()
+            self.advance()
             wp = self.waypoints[self.index]
         elif math.hypot(float(wp["x"]) - position[0], float(wp["y"]) - position[1]) < self.arrival_radius:
             dwell = float(wp.get("dwell_s", 0))
@@ -40,6 +50,6 @@ class PatrolRoute:
                 # MPC 정지 반경보다 도착 반경이 커도 즉시 정지하도록 현재 위치를 목표로 둔다.
                 self.hold_position = position
                 return position, wp, "dwell"
-            self.index = (self.index + 1) % len(self.waypoints)
+            self.advance()
             wp = self.waypoints[self.index]
-        return (float(wp["x"]), float(wp["y"])), wp, "goto"
+        return (float(wp["x"]), float(wp["y"])), wp, "complete" if self.completed else "goto"
