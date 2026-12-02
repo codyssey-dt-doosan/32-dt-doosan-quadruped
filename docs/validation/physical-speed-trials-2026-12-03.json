@@ -1,0 +1,858 @@
+{
+  "date": "2026-12-03",
+  "target_wall_seconds": [
+    150,
+    180
+  ],
+  "target_achieved": false,
+  "settings": {
+    "v_max_mps": 1.6,
+    "v_slow_mps": 1.0,
+    "v_slope_mps": 0.5,
+    "stride_hz": 4.0,
+    "physics_step_seconds": 0.004,
+    "slope_enter_exit_deg": [
+      8,
+      5
+    ],
+    "w_max_radps": 1.4,
+    "k_ang": 2.0
+  },
+  "notes": [
+    "Physical leg joints and terrain collisions remain enabled.",
+    "1.6m/s, slope speed 0.8m/s and 4.5Hz trial fell on the ramp; rejected.",
+    "Second trial missed 180s without detected falls during observation.",
+    "Third trial stalled near x35 during return; a temporary ROS goal rejoined the outbound corridor line at (39,0.95). Its total elapsed time includes stall and manual waypoint recovery.",
+    "Added Corridor_Clear_Return to the saved route; a fresh full autonomous lap with this waypoint has not yet been timed."
+  ],
+  "runs": [
+    {
+      "trial": "second",
+      "observation": {
+        "snapshots": [
+          {
+            "observation_s": 0.0,
+            "tilt_deg": [
+              0.66,
+              -0.8
+            ],
+            "timing": {
+              "phase": "goto",
+              "waypoint": "01_Ramp_Approach",
+              "completed": false,
+              "elapsed_wall_seconds": 1.8159822510001504,
+              "target_wall_seconds": 150.0,
+              "target_met": null
+            },
+            "max_tilt_deg": [
+              0.6641768165615388,
+              0.7951337631131431
+            ],
+            "fall_events": []
+          },
+          {
+            "observation_s": 15.0,
+            "tilt_deg": [
+              -0.24,
+              -14.6
+            ],
+            "xy": [
+              9.016,
+              -0.013
+            ],
+            "mission": "goto:02_Ramp_Top",
+            "fall": "idle",
+            "timing": {
+              "phase": "goto",
+              "waypoint": "02_Ramp_Top",
+              "completed": false,
+              "elapsed_wall_seconds": 16.97429100799991,
+              "target_wall_seconds": 150.0,
+              "target_met": null
+            },
+            "max_tilt_deg": [
+              10.469250189355572,
+              17.030644087788016
+            ],
+            "fall_events": [],
+            "rtf": 0.9621197483307835
+          },
+          {
+            "observation_s": 30.0,
+            "tilt_deg": [
+              -4.71,
+              -13.64
+            ],
+            "xy": [
+              11.866,
+              -0.313
+            ],
+            "mission": "goto:02_Ramp_Top",
+            "fall": "idle",
+            "timing": {
+              "phase": "goto",
+              "waypoint": "02_Ramp_Top",
+              "completed": false,
+              "elapsed_wall_seconds": 32.22448668200013,
+              "target_wall_seconds": 150.0,
+              "target_met": null
+            },
+            "max_tilt_deg": [
+              10.469250189355572,
+              17.030644087788016
+            ],
+            "fall_events": [],
+            "rtf": 0.9563395279793822
+          },
+          {
+            "observation_s": 45.0,
+            "tilt_deg": [
+              1.17,
+              -0.7
+            ],
+            "xy": [
+              21.058,
+              -0.075
+            ],
+            "mission": "goto:03_Corridor_Clear",
+            "fall": "idle",
+            "timing": {
+              "phase": "goto",
+              "waypoint": "03_Corridor_Clear",
+              "completed": false,
+              "elapsed_wall_seconds": 47.40408193900021,
+              "target_wall_seconds": 150.0,
+              "target_met": null
+            },
+            "max_tilt_deg": [
+              12.013683490812506,
+              17.350530926118996
+            ],
+            "fall_events": [],
+            "rtf": 0.9560762285777235
+          },
+          {
+            "observation_s": 60.0,
+            "tilt_deg": [
+              -2.2,
+              0.89
+            ],
+            "xy": [
+              32.676,
+              0.779
+            ],
+            "mission": "goto:03_Corridor_Clear",
+            "fall": "idle",
+            "timing": {
+              "phase": "goto",
+              "waypoint": "03_Corridor_Clear",
+              "completed": false,
+              "elapsed_wall_seconds": 61.91856627900006,
+              "target_wall_seconds": 150.0,
+              "target_met": null
+            },
+            "max_tilt_deg": [
+              20.437737672139015,
+              17.350530926118996
+            ],
+            "fall_events": [],
+            "rtf": 0.9584073264873199
+          },
+          {
+            "observation_s": 75.0,
+            "tilt_deg": [
+              0.32,
+              -1.1
+            ],
+            "xy": [
+              46.486,
+              0.264
+            ],
+            "mission": "goto:Transit_0_0",
+            "fall": "idle",
+            "timing": {
+              "phase": "goto",
+              "waypoint": "Transit_0_0",
+              "completed": false,
+              "elapsed_wall_seconds": 77.33801278600004,
+              "target_wall_seconds": 150.0,
+              "target_met": null
+            },
+            "max_tilt_deg": [
+              20.437737672139015,
+              17.350530926118996
+            ],
+            "fall_events": [],
+            "rtf": 0.954433153784944
+          },
+          {
+            "observation_s": 90.0,
+            "tilt_deg": [
+              -0.65,
+              0.34
+            ],
+            "xy": [
+              49.994,
+              3.783
+            ],
+            "mission": "goto:North_Aisle",
+            "fall": "idle",
+            "timing": {
+              "phase": "goto",
+              "waypoint": "North_Aisle",
+              "completed": false,
+              "elapsed_wall_seconds": 92.1376177090001,
+              "target_wall_seconds": 150.0,
+              "target_met": null
+            },
+            "max_tilt_deg": [
+              20.437737672139015,
+              17.350530926118996
+            ],
+            "fall_events": [],
+            "rtf": 0.9250537885122493
+          },
+          {
+            "observation_s": 105.0,
+            "tilt_deg": [
+              0.67,
+              0.26
+            ],
+            "xy": [
+              53.878,
+              3.868
+            ],
+            "mission": "goto:Machine_East",
+            "fall": "idle",
+            "timing": {
+              "phase": "goto",
+              "waypoint": "Machine_East",
+              "completed": false,
+              "elapsed_wall_seconds": 107.21860121600002,
+              "target_wall_seconds": 150.0,
+              "target_met": null
+            },
+            "max_tilt_deg": [
+              20.437737672139015,
+              17.350530926118996
+            ],
+            "fall_events": [],
+            "rtf": 0.9257560155773663
+          },
+          {
+            "observation_s": 120.0,
+            "tilt_deg": [
+              0.27,
+              0.38
+            ],
+            "xy": [
+              60.222,
+              3.848
+            ],
+            "mission": "goto:Machine_East",
+            "fall": "idle",
+            "timing": {
+              "phase": "goto",
+              "waypoint": "Machine_East",
+              "completed": false,
+              "elapsed_wall_seconds": 121.93736501500007,
+              "target_wall_seconds": 150.0,
+              "target_met": null
+            },
+            "max_tilt_deg": [
+              20.437737672139015,
+              17.350530926118996
+            ],
+            "fall_events": [],
+            "rtf": 0.9289110575456954
+          },
+          {
+            "observation_s": 135.0,
+            "tilt_deg": [
+              -0.18,
+              -0.85
+            ],
+            "xy": [
+              65.372,
+              -0.652
+            ],
+            "mission": "goto:South_Aisle",
+            "fall": "idle",
+            "timing": {
+              "phase": "goto",
+              "waypoint": "South_Aisle",
+              "completed": false,
+              "elapsed_wall_seconds": 137.06711793900013,
+              "target_wall_seconds": 180.0,
+              "target_met": null
+            },
+            "max_tilt_deg": [
+              20.437737672139015,
+              17.350530926118996
+            ],
+            "fall_events": [],
+            "rtf": 0.9245448301149577
+          },
+          {
+            "observation_s": 150.0,
+            "tilt_deg": [
+              2.79,
+              3.68
+            ],
+            "xy": [
+              60.676,
+              -7.509
+            ],
+            "mission": "goto:Return_Aisle",
+            "fall": "idle",
+            "timing": {
+              "phase": "goto",
+              "waypoint": "Return_Aisle",
+              "completed": false,
+              "elapsed_wall_seconds": 151.94854377899992,
+              "target_wall_seconds": 180.0,
+              "target_met": null
+            },
+            "max_tilt_deg": [
+              20.437737672139015,
+              17.350530926118996
+            ],
+            "fall_events": [],
+            "rtf": 0.9124390518412046
+          },
+          {
+            "observation_s": 165.0,
+            "tilt_deg": [
+              -0.53,
+              0.08
+            ],
+            "xy": [
+              50.009,
+              -5.83
+            ],
+            "mission": "goto:Transit_6_0",
+            "fall": "idle",
+            "timing": {
+              "phase": "goto",
+              "waypoint": "Transit_6_0",
+              "completed": false,
+              "elapsed_wall_seconds": 167.05923099400025,
+              "target_wall_seconds": 180.0,
+              "target_met": null
+            },
+            "max_tilt_deg": [
+              20.437737672139015,
+              17.350530926118996
+            ],
+            "fall_events": [],
+            "rtf": 0.9021678379550064
+          },
+          {
+            "observation_s": 180.0,
+            "tilt_deg": [
+              0.68,
+              0.42
+            ],
+            "xy": [
+              41.337,
+              0.539
+            ],
+            "mission": "goto:Corridor_Return",
+            "fall": "idle",
+            "timing": {
+              "phase": "goto",
+              "waypoint": "Corridor_Return",
+              "completed": false,
+              "elapsed_wall_seconds": 182.03120458400008,
+              "target_wall_seconds": 180.0,
+              "target_met": false
+            },
+            "max_tilt_deg": [
+              20.437737672139015,
+              17.350530926118996
+            ],
+            "fall_events": [],
+            "rtf": 0.9076948007095873
+          },
+          {
+            "observation_s": 195.0,
+            "tilt_deg": [
+              0.98,
+              -9.97
+            ],
+            "xy": [
+              28.304,
+              0.555
+            ],
+            "mission": "goto:Corridor_Return",
+            "fall": "idle",
+            "timing": {
+              "phase": "goto",
+              "waypoint": "Corridor_Return",
+              "completed": false,
+              "elapsed_wall_seconds": 197.35047184099994,
+              "target_wall_seconds": 180.0,
+              "target_met": false
+            },
+            "max_tilt_deg": [
+              20.437737672139015,
+              44.80915410317622
+            ],
+            "fall_events": [],
+            "rtf": 0.9132242234333863
+          },
+          {
+            "observation_s": 210.0,
+            "tilt_deg": [
+              5.92,
+              -11.9
+            ],
+            "xy": [
+              18.624,
+              0.026
+            ],
+            "mission": "goto:Corridor_Return",
+            "fall": "idle",
+            "timing": {
+              "phase": "goto",
+              "waypoint": "Corridor_Return",
+              "completed": false,
+              "elapsed_wall_seconds": 212.24404784700027,
+              "target_wall_seconds": 180.0,
+              "target_met": false
+            },
+            "max_tilt_deg": [
+              20.437737672139015,
+              44.80915410317622
+            ],
+            "fall_events": [],
+            "rtf": 0.9151256729039611
+          }
+        ],
+        "max_tilt_deg": [
+          20.437737672139015,
+          44.80915410317622
+        ],
+        "fall_events": []
+      }
+    },
+    {
+      "trial": "third",
+      "observation": {
+        "snapshots": [
+          {
+            "observation_s": 0.0,
+            "tilt_deg": [
+              -1.87,
+              0.62
+            ],
+            "timing": {
+              "phase": "goto",
+              "waypoint": "01_Ramp_Approach",
+              "completed": false,
+              "elapsed_wall_seconds": 6.010890419999669,
+              "target_wall_seconds": 180.0,
+              "target_met": null
+            },
+            "max_tilt_deg": [
+              1.867963157026887,
+              0.6178945696494775
+            ],
+            "fall_events": []
+          },
+          {
+            "observation_s": 15.0,
+            "tilt_deg": [
+              -0.06,
+              -13.12
+            ],
+            "xy": [
+              10.139,
+              0.163
+            ],
+            "fall": "idle",
+            "mission": "goto:02_Ramp_Top",
+            "timing": {
+              "phase": "goto",
+              "waypoint": "02_Ramp_Top",
+              "completed": false,
+              "elapsed_wall_seconds": 21.41457280199984,
+              "target_wall_seconds": 180.0,
+              "target_met": null
+            },
+            "max_tilt_deg": [
+              8.883349335799949,
+              17.19271990538941
+            ],
+            "fall_events": [],
+            "rtf": 0.94950721892984
+          },
+          {
+            "observation_s": 30.0,
+            "tilt_deg": [
+              4.16,
+              2.66
+            ],
+            "xy": [
+              18.113,
+              0.078
+            ],
+            "fall": "idle",
+            "mission": "goto:03_Corridor_Clear",
+            "timing": {
+              "phase": "goto",
+              "waypoint": "03_Corridor_Clear",
+              "completed": false,
+              "elapsed_wall_seconds": 36.21254080899962,
+              "target_wall_seconds": 180.0,
+              "target_met": null
+            },
+            "max_tilt_deg": [
+              8.883349335799949,
+              17.19271990538941
+            ],
+            "fall_events": [],
+            "rtf": 0.9480736847704186
+          },
+          {
+            "observation_s": 45.0,
+            "tilt_deg": [
+              0.76,
+              0.39
+            ],
+            "xy": [
+              32.822,
+              0.031
+            ],
+            "fall": "idle",
+            "mission": "goto:03_Corridor_Clear",
+            "timing": {
+              "phase": "goto",
+              "waypoint": "03_Corridor_Clear",
+              "completed": false,
+              "elapsed_wall_seconds": 51.24786527499964,
+              "target_wall_seconds": 180.0,
+              "target_met": null
+            },
+            "max_tilt_deg": [
+              12.31468474740138,
+              18.226329560795136
+            ],
+            "fall_events": [],
+            "rtf": 0.9536369057465461
+          },
+          {
+            "observation_s": 60.0,
+            "tilt_deg": [
+              0.05,
+              -0.65
+            ],
+            "xy": [
+              44.028,
+              0.917
+            ],
+            "fall": "idle",
+            "mission": "goto:04_Factory_Entry",
+            "timing": {
+              "phase": "goto",
+              "waypoint": "04_Factory_Entry",
+              "completed": false,
+              "elapsed_wall_seconds": 66.34047707199989,
+              "target_wall_seconds": 180.0,
+              "target_met": null
+            },
+            "max_tilt_deg": [
+              12.31468474740138,
+              18.226329560795136
+            ],
+            "fall_events": [],
+            "rtf": 0.9554267749636571
+          },
+          {
+            "observation_s": 75.0,
+            "tilt_deg": [
+              0.96,
+              0.42
+            ],
+            "xy": [
+              49.868,
+              1.575
+            ],
+            "fall": "idle",
+            "mission": "goto:North_Aisle",
+            "timing": {
+              "phase": "goto",
+              "waypoint": "North_Aisle",
+              "completed": false,
+              "elapsed_wall_seconds": 81.51782345499987,
+              "target_wall_seconds": 180.0,
+              "target_met": null
+            },
+            "max_tilt_deg": [
+              12.31468474740138,
+              18.226329560795136
+            ],
+            "fall_events": [],
+            "rtf": 0.9553084917203344
+          },
+          {
+            "observation_s": 90.0,
+            "tilt_deg": [
+              1.17,
+              -0.98
+            ],
+            "xy": [
+              52.437,
+              3.305
+            ],
+            "fall": "idle",
+            "mission": "goto:Machine_East",
+            "timing": {
+              "phase": "goto",
+              "waypoint": "Machine_East",
+              "completed": false,
+              "elapsed_wall_seconds": 96.47542066999995,
+              "target_wall_seconds": 180.0,
+              "target_met": null
+            },
+            "max_tilt_deg": [
+              12.31468474740138,
+              18.226329560795136
+            ],
+            "fall_events": [],
+            "rtf": 0.95770701711906
+          },
+          {
+            "observation_s": 105.0,
+            "tilt_deg": [
+              1.51,
+              -1.02
+            ],
+            "xy": [
+              62.03,
+              4.799
+            ],
+            "fall": "idle",
+            "mission": "goto:Machine_East",
+            "timing": {
+              "phase": "goto",
+              "waypoint": "Machine_East",
+              "completed": false,
+              "elapsed_wall_seconds": 111.35238188499989,
+              "target_wall_seconds": 180.0,
+              "target_met": null
+            },
+            "max_tilt_deg": [
+              19.520260909073546,
+              18.226329560795136
+            ],
+            "fall_events": [],
+            "rtf": 0.9601134359646869
+          },
+          {
+            "observation_s": 120.0,
+            "tilt_deg": [
+              0.99,
+              1.05
+            ],
+            "xy": [
+              65.265,
+              -2.258
+            ],
+            "fall": "idle",
+            "mission": "goto:South_Aisle",
+            "timing": {
+              "phase": "goto",
+              "waypoint": "South_Aisle",
+              "completed": false,
+              "elapsed_wall_seconds": 126.33145755799978,
+              "target_wall_seconds": 180.0,
+              "target_met": null
+            },
+            "max_tilt_deg": [
+              19.520260909073546,
+              18.226329560795136
+            ],
+            "fall_events": [],
+            "rtf": 0.9611153874397839
+          },
+          {
+            "observation_s": 135.0,
+            "tilt_deg": [
+              0.06,
+              0.26
+            ],
+            "xy": [
+              57.666,
+              -6.794
+            ],
+            "fall": "idle",
+            "mission": "goto:Return_Aisle",
+            "timing": {
+              "phase": "goto",
+              "waypoint": "Return_Aisle",
+              "completed": false,
+              "elapsed_wall_seconds": 141.20266823199972,
+              "target_wall_seconds": 180.0,
+              "target_met": null
+            },
+            "max_tilt_deg": [
+              19.520260909073546,
+              18.226329560795136
+            ],
+            "fall_events": [],
+            "rtf": 0.9627237405883575
+          },
+          {
+            "observation_s": 150.0,
+            "tilt_deg": [
+              0.22,
+              -0.16
+            ],
+            "xy": [
+              50.054,
+              -4.165
+            ],
+            "fall": "idle",
+            "mission": "goto:Transit_6_0",
+            "timing": {
+              "phase": "goto",
+              "waypoint": "Transit_6_0",
+              "completed": false,
+              "elapsed_wall_seconds": 156.3614598639997,
+              "target_wall_seconds": 180.0,
+              "target_met": null
+            },
+            "max_tilt_deg": [
+              19.520260909073546,
+              18.226329560795136
+            ],
+            "fall_events": [],
+            "rtf": 0.9415192560637521
+          },
+          {
+            "observation_s": 165.0,
+            "tilt_deg": [
+              0.78,
+              -1.0
+            ],
+            "xy": [
+              41.776,
+              0.006
+            ],
+            "fall": "idle",
+            "mission": "goto:Corridor_Return",
+            "timing": {
+              "phase": "goto",
+              "waypoint": "Corridor_Return",
+              "completed": false,
+              "elapsed_wall_seconds": 171.39667728799986,
+              "target_wall_seconds": 180.0,
+              "target_met": null
+            },
+            "max_tilt_deg": [
+              19.520260909073546,
+              18.226329560795136
+            ],
+            "fall_events": [],
+            "rtf": 0.9258127318764038
+          },
+          {
+            "observation_s": 180.0,
+            "tilt_deg": [
+              -1.1,
+              -1.12
+            ],
+            "xy": [
+              35.168,
+              -0.231
+            ],
+            "fall": "idle",
+            "mission": "goto:Corridor_Return",
+            "timing": {
+              "phase": "goto",
+              "waypoint": "Corridor_Return",
+              "completed": false,
+              "elapsed_wall_seconds": 186.61740587699978,
+              "target_wall_seconds": 180.0,
+              "target_met": false
+            },
+            "max_tilt_deg": [
+              19.520260909073546,
+              18.226329560795136
+            ],
+            "fall_events": [],
+            "rtf": 0.9169266847392777
+          },
+          {
+            "observation_s": 195.0,
+            "tilt_deg": [
+              1.49,
+              -0.37
+            ],
+            "xy": [
+              35.032,
+              -0.219
+            ],
+            "fall": "idle",
+            "mission": "goto:Corridor_Return",
+            "timing": {
+              "phase": "goto",
+              "waypoint": "Corridor_Return",
+              "completed": false,
+              "elapsed_wall_seconds": 200.87918350899963,
+              "target_wall_seconds": 180.0,
+              "target_met": false
+            },
+            "max_tilt_deg": [
+              19.520260909073546,
+              18.226329560795136
+            ],
+            "fall_events": [],
+            "rtf": 0.8999283748887597
+          },
+          {
+            "observation_s": 210.0,
+            "tilt_deg": [
+              0.99,
+              -0.03
+            ],
+            "xy": [
+              35.034,
+              -0.248
+            ],
+            "fall": "idle",
+            "mission": "goto:Corridor_Return",
+            "timing": {
+              "phase": "goto",
+              "waypoint": "Corridor_Return",
+              "completed": false,
+              "elapsed_wall_seconds": 216.48090322400003,
+              "target_wall_seconds": 180.0,
+              "target_met": false
+            },
+            "max_tilt_deg": [
+              19.520260909073546,
+              18.226329560795136
+            ],
+            "fall_events": [],
+            "rtf": 0.8913734719790047
+          }
+        ],
+        "max_tilt_deg": [
+          19.520260909073546,
+          18.226329560795136
+        ],
+        "fall_events": []
+      }
+    }
+  ],
+  "latest_timing": {
+    "phase": "complete",
+    "waypoint": "Home",
+    "completed": true,
+    "elapsed_wall_seconds": 335.8594548619999,
+    "target_wall_seconds": 180.0,
+    "target_met": false
+  }
+}

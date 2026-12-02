@@ -1,0 +1,21 @@
+{
+  "date": "2026-12-02",
+  "target_wall_seconds": 150,
+  "route_distance_m": 149.6,
+  "physics_preserved": true,
+  "physics_step_seconds": 0.001,
+  "planner": "heading_scan",
+  "speed_cap_mps": 0.9,
+  "clock_notifications_hz_sim": 200,
+  "tests_passed": 81,
+  "observation": {
+    "phase": "goto",
+    "waypoint": "Machine_East",
+    "completed": false,
+    "elapsed_wall_seconds": 731.133978334,
+    "target_wall_seconds": 150,
+    "target_met": null
+  },
+  "deadline_already_missed": true,
+  "note": "Observed during a live tuning run, not a clean timing benchmark of the final settings. Full departure-to-home completion was not observed in this check."
+}

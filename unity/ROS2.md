@@ -85,7 +85,29 @@ Gazebo(헤드리스)·`full_system`·네이티브 브리지(`ws://127.0.0.1:9090
 - **가스·열화상 HUD(옵트인 `INSPECT=true`)**: `INSPECT=true bash unity/tools/start_gazebo_mirror.sh`면 `inspection_ros.py`를 같이 띄운다. 브리지가 Unity가 계산한 `/gas/concentration`과 32FC1 `/thermal/image`를 ROS로 넘기고, `/inspection/status`를 Unity로 돌려줘 HUD에 `Gas: … ppm`·`Thermal: … C`·경보가 뜬다. 게이지 판독은 하지 않는다(ROS `/camera/image`가 Gazebo 카메라라 Unity 화면과 다르다). 실측(2026-11-29, legged + speed_schedule): 시작 15 s에 `gas_valid`·`thermal_valid` true, 시뮬 139 s에 가스 50.6 ppm·`gas_alert` true(문턱 50). `gas_safety:=true`(plume_sim)와 같이 켜면 `/gas/concentration` 발행자가 둘이 된다 — 미러 스크립트는 `gas_safety:=false` 고정이다.
 - **경사로 통과(⑤-2)**: 스크립트는 `WORLD=unity_plant`에서 elevation_map `traversability`를 켠다(`/elevation_map` 값이 높이 대신 막힘 표시, 끄려면 `TRAV=false`). legged + mpc 1랩 3/3 완주(헤드리스 2회 515.6·539.1 s·경사로 이탈 0, Unity Play 동시 1회 sim 370 s·RTF 0.25·막힘 0, 전도 0, 2026-11-27). 웨이포인트 바로 뒤에 벽·기계가 있는 곳(Return_Aisle·Gas_Leak_Approach)에서는 도착 직전 한 프레임 '경로 막힘'이 난다 — 헤딩 스캔 1.5 m가 웨이포인트 너머 벽을 본다. velocity 모드는 경사 뒤 몸체 pitch가 굳어 떠오르므로 경사로 주행에 맞지 않는다.
 - 한 머신에서 Unity HDRP Play를 같이 돌리면 Gazebo RTF가 0.70~0.85에서 0.1 안팎으로 떨어진다(MacBook Air, Unity CPU 약 160%). walk 모드는 이 부하에서 RTF 0.5 기동 중 전도, RTF 0.25에서는 서서 걸었다.
-- **Unity CLI 측정(Play 버튼 없이)**: Editor를 닫은 상태에서 `<Unity 실행 파일> -projectPath <Unity 프로젝트> -executeMethod DoosanGazeboMirrorSetup.RunCli -logFile <로그>`. 미러 씬을 열어 30 fps로 Play하고, 2 s마다 `Logs/GazeboMirrorRun.json`(connected·받은 odom 수·fps·위치)을 쓴다. 프로젝트 `Logs/GazeboMirrorStop` 파일을 만들면 정지 파일을 지우고 종료한다(odom을 받았으면 exit 0, 못 받았으면 2). 30 fps 제한 덕분에 같은 맥에서 Gazebo RTF가 약 0.11 → 0.21로 오른다. 미러 스택에 붙는 측정 노드는 `fall_env.sh` 대신 `CYCLONEDDS_URI` 없이 `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`로 띄우고, DDS 설정을 바꾼 뒤엔 `ros2 daemon stop`(남은 데몬이면 `ros2 param`이 Node not found).
+- **Unity CLI 측정(Play 버튼 없이)**: Editor를 닫은 상태에서 `<Unity 실행 파일> -projectPath <Unity 프로젝트> -executeMethod DoosanGazeboMirrorSetup.RunCli -logFile <로그>`. 미러 씬을 열어 20 fps로 Play하고, 2 s마다 `Logs/GazeboMirrorRun.json`(connected·받은 odom 수·fps·위치)을 쓴다. RGB는 320×240·5 Hz, 합성 열화상은 40×30으로 설정해 같은 머신의 Gazebo에 CPU 여유를 준다. **Create Gazebo Mirror Scene**으로 생성한 씬에도 같은 센서 해상도를 적용한다. 프로젝트 `Logs/GazeboMirrorStop` 파일을 만들면 정지 파일을 지우고 종료한다(odom을 받았으면 exit 0, 못 받았으면 2). 미러 스택에 붙는 측정 노드는 `fall_env.sh` 대신 `CYCLONEDDS_URI` 없이 `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`로 띄우고, DDS 설정을 바꾼 뒤엔 `ros2 daemon stop`(남은 데몬이면 `ros2 param`이 Node not found).
+
+### 같은 컴퓨터에서 느릴 때
+
+미러 실행 스크립트의 `legged` 기본값은 `SENSOR_PROFILE=balanced V_MAX=0.8 SPEED_SCHEDULE=true`다. Gazebo 영상은 RGB 320×240·열화상 160×120·각 5 Hz이며 그림자 계산을 끈다. 영상 프로필은 라이다·IMU 주기를 유지한다. 물리 간격은 아래 월드별 설정을 따른다. 소프트웨어 렌더러 스레드는 `LP_NUM_THREADS=2`로 제한한다. Unity 미러의 센서 해상도와 20 fps 제한도 위 CLI 실행에 적용된다.
+
+`unity_plant`의 4 cm 배관에서 무릎 한계 때문에 발이 걸리지 않도록 모델과 IK의 무릎 하한을 -2.2 rad로 맞추고 발 들림 7 cm·반지름 2 cm 발 접촉 구를 적용한다. 안정성 우선 설정은 최대 0.8 m/s, 경사 0.55 m/s, 회전·근접 0.5 m/s, 회전 각속도 0.7 rad/s다. 보행은 3.5 Hz·지지 비율 60%·다리 깊이 0.24 m이며 매 주기의 20%는 네 발이 함께 지지한다. 물리 간격은 2 ms다. 경사 감속 진입/해제는 기울기 6°/3°이며 관절·접촉·지형 물리는 계속 계산한다. 다른 월드와 `walk`의 기본값은 유지한다.
+
+미러의 기본 경로 추종은 기존 보조 플래너 `PLANNER=heading_scan`이다. 샘플링 MPC로 원형 이동을 반복하던 구간을 줄이기 위해 자유 헤딩 방향으로 제어하며, 35° 이상 선회가 필요하면 제자리에서 방향을 맞춘다. 다리 관절 구동·접촉 물리·라이다 장애물 판정은 계속 실행된다. `PLANNER=mpc`로 샘플링 MPC를 선택할 수 있다.
+
+`CLOCK_HZ=200`은 Gazebo의 1 ms 물리 계산을 유지하면서 `/clock_raw` 중 5 ms마다 한 샘플을 ROS `/clock`으로 전달한다. 시간값을 배속하거나 보간하지 않으며 시계 초기화도 즉시 전달한다. `CLOCK_HZ=0`이면 원본 시계 경로를 사용한다. 1 kHz 토크 제어를 쓰는 `MODE=walk`는 원본 시계를 사용하도록 고정한다.
+
+미러 순찰은 기본 `PATROL_REPEAT=false`로 한 번 돌고 Home에서 정지한다. 위치가 Home 도착 반경 안이고 속도가 0.05 m/s 미만인 상태를 시뮬레이션 시간 2초간 확인한 뒤 `/mission/status`에 `complete:Home`을 발행한다. `/tmp/patrol-timing.json`은 실제 이동 시작 후 경과 시간과 180초 목표 충족 여부를 기록한다. `target_wall_seconds`는 비교용 ROS 파라미터이며 물리를 건너뛰어 마감 시간을 강제하지 않는다. 재반복은 `PATROL_REPEAT=true`로 켠다.
+
+전체 경로는 약 149.6 m이고 점검 정차가 5초다. 실제 150초에 끝내려면 회전·감속을 제외해도 평균 약 1.03 m/s가 필요하다. RTF가 0.3인 환경에서는 시뮬레이션 안에서 평균 약 3.74 m/s가 필요하므로 현재 다리 보행 설정에서 150초 완료는 보장하지 않는다.
+
+원본 Gazebo 영상과 기존 주행 설정이 필요하면 다음처럼 실행한다.
+
+```bash
+SENSOR_PROFILE=full V_MAX=0.5 SPEED_SCHEDULE=false PLANNER=mpc CLOCK_HZ=0 PATROL_REPEAT=true docker compose up -d --build
+```
+
+`RTF`는 `MODE=walk`에서 시뮬레이션 진행률의 목표 상한을 정한다. 컴퓨터가 계산을 따라가지 못해 느려진 경우 값을 올리는 것만으로 실제 진행률이 회복되지는 않는다. 물리 시간 간격을 바꾸거나 Unity의 `Time.timeScale`을 올리면 ROS 시간과 표시가 어긋날 수 있으므로, `/clock`의 증가량을 실제 경과 시간으로 나눈 값을 측정해 렌더링 부하와 주행 속도를 조정한다.
 
 ### Docker (2대 분리 시연·팀원 재현성)
 
@@ -117,3 +139,15 @@ ssh -N -L 9090:127.0.0.1:9090 -L 8090:127.0.0.1:8090 -L 8080:127.0.0.1:8080 <사
 ROS 양방향 통신, 속도 입력, 위치·TF·시간·카메라·라이다·합성 IMU, 기본 ROS 경유점 순찰을 구현했다. `patrol_ros.py`는 ROS에서 실행되는 단순 경유점 추종 baseline이며 기존 MPC 알고리즘을 사용하지 않는다. 기존 MPC를 이 Unity 맵에서 사용하려면 경로·센서 높이·지도 설정을 별도로 맞춰 검증해야 한다.
 
 다리 관절 토크·접촉 힘에 의한 물리 보행, SLAM, 실제 열화상·가스 농도 계산은 이 연결 구현에 포함하지 않는다. Desktop용 ClientWebSocket을 사용하므로 WebGL 대상은 지원하지 않는다. 원본 영상 시연은 `Plant_VideoReference` 씬으로 계속 실행할 수 있다.
+
+2026-12-03 속도 조정 실측은 `docs/validation/physical-speed-trials-2026-12-03.json`에 기록했다. 150~180초 목표는 달성하지 못했다. 복귀 중 x≈35에서 정체되어 출발 때의 복도 선으로 다시 합류시키는 ROS 목표를 임시 발행했다. 다음 실행에는 `Corridor_Clear_Return` 경유점을 추가해 같은 복도 선으로 돌아오게 한다. 수정된 전체 경로의 새 왕복 시간은 아직 검증하지 않았다.
+
+안정성 보호(`stability_guard=true`): IMU의 roll 8°·pitch 18°·roll/pitch 각속도 60°/s부터 명령을 줄인다. roll 22°·pitch 32°·각속도 140°/s 또는 IMU 0.3초 단절 시 주행을 정지한다. roll 6°·pitch 18°·각속도 35°/s 이내를 0.8초 유지한 뒤 완만하게 재출발한다. 선형 가속은 0.6 m/s², 회전 가속은 1.2 rad/s²로 제한하고, 선속도×회전속도는 0.35 m/s² 이내로 제한한다. 이는 주행 명령 보호이며 전도를 완전히 방지하는 토크 균형 제어기는 아니다. 전도 후 포즈를 강제로 세우는 자동 리셋은 이 월드에서 끈다.
+
+경로의 방문 지점·순서는 `module2_inspection/patrol_path/config/waypoints_unity_plant.yaml`에 고정되어 있고, 원본 Unity 좌표는 `unity/config/inspection_route.json`이다. 로봇은 `/odom`으로 도착을 판단하고, 센서로 갱신한 `/elevation_map`에서 `heading_scan`으로 국소 이동 방향을 정한다. 따라서 지점 사이 장애물 회피는 반응하지만 전역 경로/방문 순서를 자동 생성하지는 않는다.
+
+안정성 우선 설정의 초기 215초 실측은 `docs/validation/stability-patrol-2026-12-03.json`에 기록했다. 배관·경사로·공장 내부 첫 점검 지점까지 전도 상태 없이 진행했으며 최대 절대 roll 약 16.5°·pitch 약 13.8°를 관측했다. 전체 왕복 무전도 검증은 아직 완료하지 않았다. 관련 회귀 검증 89개를 통과했다.
+
+경사로 감속 상한을 0.4→0.55 m/s로 조정했다. 증속 직후 10초 관측에서 최대 절대 roll 약 2.83°·pitch 약 13.65°였으며 이후 `03_Corridor_Clear`로 진행한 것을 확인했다. IMU 보호 임계값과 다른 보행 설정은 유지한다.
+
+사용자 요청에 따라 바닥의 가로 배관(`pipe_debris`) 6묶음·18개를 Unity·Gazebo·Three.js 맵에서 제거했다. 원본 추가 모델 목록에서도 제거했으므로 월드를 다시 생성해도 나타나지 않는다. 잔해판·펌프 설비는 유지한다. 위 배관 통과 검증 기록은 제거 전 시험 결과다.
