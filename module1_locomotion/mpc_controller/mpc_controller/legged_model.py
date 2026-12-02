@@ -250,6 +250,7 @@ def make_legged_world(
     contact: bool = False, real_time_factor: float = 1.0,
     stairs_h: float = 0.0, stairs_n: int = 3, pipes_d: float = 0.0, pipes_n: int = 5, plate_mu: float = 0.0,
     sensor_profile: str = "full",
+    max_step_size: float | None = None,
 ) -> str:
     """월드의 model://go2 include를 model://go2_legged로. include 이름(go2)은 유지 → 토픽명 불변.
 
@@ -264,6 +265,12 @@ def make_legged_world(
     uris[0].text = "model://go2_legged"
 
     world = root.find("world")
+    if max_step_size is not None:
+        if not math.isfinite(max_step_size) or max_step_size <= 0:
+            raise ValueError("max_step_size must be finite and positive")
+        step = world.find("physics/max_step_size")
+        _expect("physics max_step_size 수", True, step is not None)
+        step.text = str(max_step_size)
     if sensor_profile not in ("full", "balanced"):
         raise ValueError(f"sensor_profile must be full or balanced: {sensor_profile}")
     if sensor_profile == "balanced":
@@ -385,6 +392,7 @@ def write_legged_assets(
     calf_min: float | None = None,
     odom_3d: bool = False,
     sensor_profile: str = "full",
+    max_step_size: float | None = None,
 ) -> tuple:
     """변환한 모델·월드·브리지 yaml을 임시 dir에 쓰고 (world_file, bridge_yaml, models_dir)를 돌려준다.
 
@@ -402,7 +410,7 @@ def write_legged_assets(
     )
     world_sdf = make_legged_world(read("worlds", f"{world}.sdf"), wrench=wrench, ramp_deg=ramp_deg, slope_deg=slope_deg, slope_len=slope_len, contact=contact,
         real_time_factor=real_time_factor, stairs_h=stairs_h, stairs_n=stairs_n, pipes_d=pipes_d, pipes_n=pipes_n, plate_mu=plate_mu,
-        sensor_profile=sensor_profile,
+        sensor_profile=sensor_profile, max_step_size=max_step_size,
     )
     # ponytail: 실행마다 임시 dir 하나가 남는다(수십 KB). 거슬리면 런치 종료 핸들러에서 삭제
     out = tempfile.mkdtemp(prefix="go2_legged_")

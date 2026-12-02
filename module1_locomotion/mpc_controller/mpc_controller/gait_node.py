@@ -21,12 +21,13 @@ DIAGONAL_PHASE = {"FL": 0.0, "RR": 0.0, "FR": 0.5, "RL": 0.5}
 SIDE = {"FL": 1.0, "RL": 1.0, "FR": -1.0, "RR": -1.0}  # 좌 +y / 우 −y
 
 
-def ik(x: float, d: float) -> tuple:
+def ik(x: float, d: float, calf_min: float = CALF_MIN) -> tuple:
     """thigh 축 기준 발 목표(앞 +x, 아래 d) → (thigh, calf) rad. 도달 범위 밖은 방향 유지하고 거리만 클램프."""
     r = math.hypot(x, d)
     if r < 1e-9:
         x, d, r = 0.0, R_MIN, R_MIN
-    rc = min(R_MAX, max(R_MIN, r))
+    r_min = math.sqrt(L1*L1 + L2*L2 + 2*L1*L2*math.cos(calf_min)) + 1e-3
+    rc = min(R_MAX, max(r_min, r))
     x, d, r = x * rc / r, d * rc / r, rc
     phi = math.atan2(-x, d)
     thigh = phi + math.acos((L1 * L1 + r * r - L2 * L2) / (2 * L1 * r))
@@ -70,6 +71,7 @@ class GaitNode(Node):
         super().__init__("gait")
         self.declare_parameter("d_nominal", 0.25)
         self.declare_parameter("lift", 0.04)
+        self.declare_parameter("calf_min", CALF_MIN)
         self.declare_parameter("stride_hz", 3.0)  # 2 Hz는 v 0.5에서 보폭이 길어 기울기 8.6°(실측) → 3 Hz
         self.declare_parameter("duty", 0.5)
         self.declare_parameter("standup_s", 2.0)
@@ -128,7 +130,7 @@ class GaitNode(Node):
                 v, self.w, SIDE[leg], duty / hz, self.get_parameter("turn_arm").value, self.get_parameter("x_max").value
             )
             depth = leg_depth(standup, swing_height(phase, duty, lift), self.get_parameter("d_nominal").value)
-            thigh, calf = ik(foot_x(phase, duty, x0), depth)
+            thigh, calf = ik(foot_x(phase, duty, x0), depth, self.get_parameter("calf_min").value)
             for part, value in (("hip", 0.0), ("thigh", thigh), ("calf", calf)):
                 self.pubs[f"{leg}_{part}_joint"].publish(Float64(data=value))
 

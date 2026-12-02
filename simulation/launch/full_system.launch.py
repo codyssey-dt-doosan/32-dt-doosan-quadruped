@@ -49,10 +49,21 @@ def _launch_setup(context, *args, **kwargs):
     if locomotion == "legged":
         from mpc_controller.legged_model import write_legged_assets
 
+        terrain_gait = world == "unity_plant"
         world_file, legged_yaml, legged_models = write_legged_assets(
             sim_share, world, sensor_profile=LaunchConfiguration("sensor_profile").perform(context),
+            calf_min=-2.2 if terrain_gait else None, foot_r=0.02 if terrain_gait else 0.0,
+            max_step_size=0.002 if terrain_gait else None,
         )
         models_path = os.pathsep.join([legged_models, models_path])
+        module_extra["mpc_controller"] = {"align_before_drive_deg": "35.0"}
+        if terrain_gait:
+            module_extra["mpc_controller"].update(
+                gait_calf_min="-2.2", gait_lift="0.07", gait_stride_hz="3.5", gait_duty="0.6", gait_depth="0.24",
+                v_slow="0.5", v_slope="0.55", slope_enter_deg="6.0", slope_exit_deg="3.0",
+                w_max="0.7", k_ang="1.5", stability_guard="true",
+            )
+            module_extra["fall_recovery"] = {"auto_reset": "false"}
         legged_bridge = [
             Node(
                 package="ros_gz_bridge",
@@ -221,8 +232,8 @@ def generate_launch_description() -> LaunchDescription:
                 description="locomotion:=walk만: 시뮬 실시간 비율(실측은 0.5 — 부하에 IMU·QP 지연이 덜 섞임)",
             ),
             DeclareLaunchArgument("v_max", default_value="0.5", description="mpc_controller 전진 속도 상한(m/s)"),
-            DeclareLaunchArgument("patrol_repeat", default_value="true", description="Home 도착 후 순찰 반복"),
             DeclareLaunchArgument("clock_topic", default_value="/clock", description="Gazebo clock 출력 토픽"),
+            DeclareLaunchArgument("patrol_repeat", default_value="true", description="Home 도착 후 순찰 반복"),
             DeclareLaunchArgument(
                 "sensor_profile", default_value="full",
                 description="legged 영상 센서: full(원본) | balanced(RGB 320x240, 열화상 160x120, 각 5 Hz)",

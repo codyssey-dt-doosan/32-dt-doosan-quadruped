@@ -160,6 +160,13 @@ def test_ik_clamps_instead_of_raising():
         assert R_MIN - 1e-9 <= math.hypot(*fk(thigh, calf)) <= R_MAX + 1e-9
 
 
+def test_terrain_knee_range_reaches_seven_cm_swing_without_clipping():
+    # Old 90-degree knee limit clips a 7 cm swing to roughly 4 cm.
+    _, old_d = fk(*ik(0., .25-.07))
+    assert .25-old_d < .05
+    x, d = fk(*ik(0., .25-.07, calf_min=-2.2))
+    assert x == pytest.approx(0., abs=1e-9)
+    assert d == pytest.approx(.18)
 
 
 def test_swing_height_profile():
@@ -372,6 +379,17 @@ def test_world_real_time_factor_option():
     assert make_legged_world(CORRIDOR, real_time_factor=1.0) == make_legged_world(CORRIDOR)
 
 
+def test_physics_step_preserves_terrain_and_passes_through_assets():
+    source = (REPO / "simulation/worlds/unity_plant.sdf").read_text()
+    original = ET.fromstring(source).find("world")
+    world_file, _, _ = write_legged_assets(str(REPO / "simulation"), "unity_plant", max_step_size=0.004)
+    changed = ET.parse(world_file).getroot().find("world")
+    assert float(changed.find("physics/max_step_size").text) == 0.004
+    assert [ET.tostring(c) for c in changed.findall("model")] == [ET.tostring(c) for c in original.findall("model")]
+    assert make_legged_world(source) == make_legged_world(source, max_step_size=None)
+    for bad in (0, -0.001, float("nan"), float("inf")):
+        with pytest.raises(ValueError):
+            make_legged_world(source, max_step_size=bad)
 
 
 COURSE_PREFIX = ("walk_stair_", "walk_pipe_", "walk_plate")

@@ -427,6 +427,14 @@ def test_speed_cap():
     assert speed_cap(0.8, 0.5, False, 0.0, 0.6, **step) == (0.5, "near")
 
 
+def test_slope_cap_is_independent_of_flat_turn_and_clearance_speed():
+    args = dict(turn_lo=math.radians(15), turn_hi=math.radians(45), near_lo=0.55, near_hi=0.75, v_slope=0.5)
+    assert speed_cap(1.6, 1.0, True, 0.0, math.inf, **args) == (0.5, "slope")
+    assert speed_cap(1.6, 1.0, False, math.radians(60), math.inf, **args) == (1.0, "turn")
+    assert speed_cap(1.6, 1.0, False, 0.0, 0.5, **args) == (1.0, "near")
+    assert speed_cap(0.4, 1.0, True, 0.0, math.inf, **args)[0] == 0.4
+
+
 def test_body_tilt_deg():
     assert body_tilt_deg(0.0, 0.0, 0.0, 1.0) == 0.0
     s, c = math.sin(math.radians(-12) / 2), math.cos(math.radians(-12) / 2)   # 내리막 pitch −12°

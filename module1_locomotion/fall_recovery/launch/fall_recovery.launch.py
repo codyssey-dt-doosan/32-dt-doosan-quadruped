@@ -19,14 +19,18 @@ def node_params(mode: str, world: str) -> dict:
 
 def _setup(context, *args, **kwargs):
     cfg = lambda k: LaunchConfiguration(k).perform(context)  # noqa: E731
+    params = node_params(cfg("mode"), cfg("world"))
+    if cfg("auto_reset").lower() == "false":
+        params["max_retries"] = 0
     return [Node(package="fall_recovery", executable="fall_recovery_node", name="fall_recovery", output="screen",
-                 parameters=[node_params(cfg("mode"), cfg("world"))])]
+                 parameters=[params])]
 
 
 def generate_launch_description() -> LaunchDescription:
     return LaunchDescription(
         [
             DeclareLaunchArgument("world", default_value="corridor"),
+            DeclareLaunchArgument("auto_reset", default_value="true", description="false면 전도 후 포즈 리셋 없이 정지"),
             DeclareLaunchArgument("mode", default_value="set_pose", description="set_pose(포즈 리셋) | joint(관절 기립 정책)"),
             OpaqueFunction(function=_setup),
         ]

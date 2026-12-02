@@ -10,6 +10,7 @@ from geometry_msgs.msg import PoseStamped, Twist
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import Imu
 from std_msgs.msg import Float32MultiArray, String
+from mpc_controller.stability import StabilityGovernor, attitude
 
 
 def wrap_angle(a: float) -> float:
@@ -186,6 +187,7 @@ def speed_cap(
     turn_hi: float,
     near_lo: float,
     near_hi: float,
+    v_slope: float | None = None,
 ) -> tuple[float, str]:
     """상황별 속도 상한 (v_cap, 원인). 원인 "slope"|"turn"|"near", 전부 v_max면 "". 동률이면 slope → turn → near.
     회전: |heading| turn_lo → turn_hi에서 v_max → v_slow 선형, 근접: clearance near_hi → near_lo에서 같은 식.
@@ -203,7 +205,8 @@ def speed_cap(
         else (v_slow if clearance <= near_lo else v_max)
     )
     best, why = v_max, ""
-    for v, name in ((v_slow if on_slope else v_max, "slope"), (turn, "turn"), (near, "near")):
+    slope = v_slow if v_slope is None else min(v_max, max(0.0, v_slope))
+    for v, name in ((slope if on_slope else v_max, "slope"), (turn, "turn"), (near, "near")):
         if v < best:
             best, why = v, name
     return best, why
@@ -289,6 +292,8 @@ class MpcControllerNode(Node):
         self.declare_parameter("v_max", 0.5)
         self.declare_parameter("w_max", 1.0)
         self.declare_parameter("k_ang", 1.5)
+        self.declare_parameter("align_before_drive_deg", 180.0)
+        self.declare_parameter("stability_guard", False)
         self.declare_parameter("stop_dist", 0.3)
         self.declare_parameter("lookahead", 1.5)
         self.declare_parameter("half_width", 0.35)
@@ -310,6 +315,7 @@ class MpcControllerNode(Node):
         # 상황별 속도 상한(옵트인): 경사·회전·전방 근접에서 v_slow, 평지 직진은 v_max
         self.declare_parameter("speed_schedule", False)
         self.declare_parameter("v_slow", 0.5)
+        self.declare_parameter("v_slope", -1.0)  # 음수면 기존 v_slow를 경사에도 사용
         # false면 경사 감속만 끔(회전·근접은 유지) — 다리 구동 walk_node는 auto gait가 경사를 맡는다(crawl 전환·crawl 상한 0.2 m/s)
         self.declare_parameter("slope_cap", True)
         self.declare_parameter("slope_enter_deg", 4.0)  # 진입/해제 히스테리시스 — 평지 gait 흔들림 최대 2.2°
@@ -337,6 +343,8 @@ class MpcControllerNode(Node):
         self.fall_time = None
         self.imu_q: tuple[float, float, float, float] | None = None
         self.imu_time = None
+        self.imu_attitude = None
+        self._stability = StabilityGovernor()
         self._on_slope = False
         self._cap_ticks = {"": 0, "slope": 0, "turn": 0, "near": 0}
 
@@ -347,6 +355,7 @@ class MpcControllerNode(Node):
         self.create_subscription(String, "/fall_recovery/status", self.fall_status_cb, 10)
         self.create_subscription(Imu, "/imu", self.imu_cb, 10)
         self.pub = self.create_publisher(Twist, "/cmd_vel", 10)
+        self.stability_pub = self.create_publisher(String, "/locomotion/stability", 10)
         self.create_timer(0.1, self._tick)
         self.get_logger().info(f"mpc_controller started (도훈) planner={self.get_parameter('planner').value}")
 
@@ -360,9 +369,13 @@ class MpcControllerNode(Node):
 
     def imu_cb(self, msg: Imu) -> None:
         q = (msg.orientation.x, msg.orientation.y, msg.orientation.z, msg.orientation.w)
-        if all(math.isfinite(v) for v in q):
+        rates = (msg.angular_velocity.x, msg.angular_velocity.y, msg.angular_velocity.z)
+        self.imu_attitude = attitude(q, rates)
+        if self.imu_attitude is not None:
             self.imu_q = q
             self.imu_time = self.get_clock().now()
+        else:
+            self.imu_time = None
 
     def fall_status_cb(self, msg: String) -> None:
         if halt_for_fall(msg.data) != halt_for_fall(self.fall_status):
@@ -403,6 +416,7 @@ class MpcControllerNode(Node):
     def _tick(self) -> None:
         fall_timeout = self.get_parameter("fall_timeout").value
         if not self._stale(self.fall_time, fall_timeout) and halt_for_fall(self.fall_status):
+            self._stability.stop()
             self.pub.publish(Twist())
             return
         timeout = self.get_parameter("timeout").value
@@ -415,6 +429,7 @@ class MpcControllerNode(Node):
             self._goal_idx = idx
             self.get_logger().info("goal 없음: 정지" if idx is None else f"goal 소스 {self.goal_topics[idx]}")
         if idx is None or self._stale(self.odom_time, timeout) or self._stale(self.grid_time, timeout):
+            self._stability.stop()
             self.pub.publish(Twist())
             return
         goal_msg = self.goal_msgs[idx]
@@ -470,6 +485,7 @@ class MpcControllerNode(Node):
                     math.radians(self.get_parameter("turn_hi_deg").value),
                     self.get_parameter("near_lo").value,
                     self.get_parameter("near_hi").value,
+                    v_slope=(self.get_parameter("v_slope").value if self.get_parameter("v_slope").value >= 0 else None),
                 )
                 self._cap_ticks[reason] += 1
         elif self._on_slope or any(self._cap_ticks.values()):
@@ -502,6 +518,11 @@ class MpcControllerNode(Node):
         else:
             blocked = h is None
             v, w = blocked_cmd(goal_rel, w_max) if blocked else goal_to_cmd(dist, h, v_cap, w_max, k_ang, stop_dist)
+        # A legged robot can keep pushing into a wall while a curved rollout
+        # assumes instant yaw response. Align first when the free heading is far away.
+        if h is not None and v > 0 and abs(h) > math.radians(self.get_parameter("align_before_drive_deg").value):
+            v = 0.0
+            w = math.copysign(w_max, h)
         ms = (time.perf_counter() - t0) * 1e3
         self._plan_ms_sum += ms
         self._plan_ms_max = max(self._plan_ms_max, ms)
@@ -529,6 +550,10 @@ class MpcControllerNode(Node):
             else:
                 self.get_logger().info("경로 재탐색: 계획 재개")
 
+        if self.get_parameter("stability_guard").value:
+            sample = None if self._stale(self.imu_time, 0.3) else self.imu_attitude
+            v, w, status = self._stability.update(v, w, self.get_clock().now().nanoseconds / 1e9, sample)
+            self.stability_pub.publish(String(data=status))
         cmd = Twist()
         cmd.linear.x = v
         cmd.angular.z = w
