@@ -65,6 +65,41 @@ def test_model_keeps_sensors_name_and_other_plugins():
     assert len(model.findall("plugin")) == 14  # odometry + joint_state + 컨트롤러 12
 
 
+def test_balanced_video_profile_preserves_navigation_and_dynamics():
+    full = ET.fromstring(make_legged_model(GO2)).find("model")
+    balanced = ET.fromstring(make_legged_model(GO2, sensor_profile="balanced")).find("model")
+    original = ET.fromstring(GO2).find("model")
+    for model in (full, balanced):
+        link = model.find("link[@name='base_link']")
+        for name in ("camera", "thermal"):
+            sensor = link.find(f"sensor[@name='{name}']")
+            if model is balanced:
+                assert float(sensor.findtext("update_rate")) == 5
+                width, height = (320, 240) if name == "camera" else (160, 120)
+                assert int(sensor.findtext("camera/image/width")) == width
+                assert int(sensor.findtext("camera/image/height")) == height
+            else:
+                assert ET.tostring(sensor) == ET.tostring(original.find(f"link/sensor[@name='{name}']"))
+            link.remove(sensor)
+    # IMU, LiDAR, geometry, mass, joints and controllers are identical.
+    assert ET.tostring(balanced) == ET.tostring(full)
+
+
+def test_unknown_sensor_profile_rejected():
+    with pytest.raises(ValueError, match="sensor_profile"):
+        make_legged_model(GO2, sensor_profile="invalid")
+
+
+def test_balanced_world_disables_shadows_and_preserves_physics():
+    text = (REPO / "simulation/worlds/unity_plant.sdf").read_text(encoding="utf-8")
+    full = ET.fromstring(make_legged_world(text)).find("world")
+    balanced = ET.fromstring(make_legged_world(text, sensor_profile="balanced")).find("world")
+    assert balanced.findtext("scene/shadows") == "false"
+    assert all(s.text == "false" for s in balanced.findall("light/cast_shadows"))
+    assert ET.tostring(balanced.find("physics")) == ET.tostring(full.find("physics"))
+    assert [ET.tostring(c) for c in balanced.iter("collision")] == [ET.tostring(c) for c in full.iter("collision")]
+
+
 def test_model_gains_are_passed_through():
     model = ET.fromstring(make_legged_model(GO2, p_gain=55.0, d_gain=3.5)).find("model")
     ctrl = next(p for p in model.findall("plugin") if p.get("filename") == POS_CTRL)
@@ -123,6 +158,8 @@ def test_ik_clamps_instead_of_raising():
         thigh, calf = ik(x, d)
         assert CALF_MIN <= calf <= 0.0
         assert R_MIN - 1e-9 <= math.hypot(*fk(thigh, calf)) <= R_MAX + 1e-9
+
+
 
 
 def test_swing_height_profile():
@@ -333,6 +370,8 @@ def test_world_real_time_factor_option():
     world = ET.fromstring(make_legged_world(CORRIDOR, real_time_factor=0.5)).find("world")
     assert world.find("physics/real_time_factor").text == "0.5"
     assert make_legged_world(CORRIDOR, real_time_factor=1.0) == make_legged_world(CORRIDOR)
+
+
 
 
 COURSE_PREFIX = ("walk_stair_", "walk_pipe_", "walk_plate")

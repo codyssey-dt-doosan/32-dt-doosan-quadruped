@@ -49,7 +49,9 @@ def _launch_setup(context, *args, **kwargs):
     if locomotion == "legged":
         from mpc_controller.legged_model import write_legged_assets
 
-        world_file, legged_yaml, legged_models = write_legged_assets(sim_share, world)
+        world_file, legged_yaml, legged_models = write_legged_assets(
+            sim_share, world, sensor_profile=LaunchConfiguration("sensor_profile").perform(context),
+        )
         models_path = os.pathsep.join([legged_models, models_path])
         legged_bridge = [
             Node(
@@ -106,6 +108,7 @@ def _launch_setup(context, *args, **kwargs):
         package="ros_gz_bridge",
         executable="parameter_bridge",
         parameters=[{"config_file": bridge_yaml}],
+        remappings=[('/clock', LaunchConfiguration('clock_topic'))],
         output="screen",
     )
 
@@ -217,6 +220,11 @@ def generate_launch_description() -> LaunchDescription:
                 description="locomotion:=walk만: 시뮬 실시간 비율(실측은 0.5 — 부하에 IMU·QP 지연이 덜 섞임)",
             ),
             DeclareLaunchArgument("v_max", default_value="0.5", description="mpc_controller 전진 속도 상한(m/s)"),
+            DeclareLaunchArgument("clock_topic", default_value="/clock", description="Gazebo clock 출력 토픽"),
+            DeclareLaunchArgument(
+                "sensor_profile", default_value="full",
+                description="legged 영상 센서: full(원본) | balanced(RGB 320x240, 열화상 160x120, 각 5 Hz)",
+            ),
             DeclareLaunchArgument(
                 "speed_schedule",
                 default_value="false",

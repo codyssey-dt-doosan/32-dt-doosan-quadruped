@@ -71,6 +71,7 @@ def make_legged_model(
     payload_xyz: tuple = (0.0, 0.0, 0.0),
     calf_min: float | None = None,
     odom_3d: bool = False,
+    sensor_profile: str = "full",
 ) -> str:
     """VelocityControl 제거, 관절별 위치 컨트롤러 12개, 다리 마찰 복원, 관절 스프링 제거.
 
@@ -81,10 +82,22 @@ def make_legged_model(
     calf_min: calf 하한 rad(원본 −1.57) — 무릎 한계 대조용 옵트인. odom_3d: /odom에 z(원본 2D) — 라이다 발 디딤 지도가
     스캔마다 몸체 높이를 알아야 계단을 오르내리며 쌓은 셀이 맞는다.
     """
+    if sensor_profile not in ("full", "balanced"):
+        raise ValueError(f"sensor_profile must be full or balanced: {sensor_profile}")
     if contact and foot_r <= 0:
         raise ValueError("contact 센서는 발 구(foot_r > 0)에 단다")
     root = ET.fromstring(sdf_text)
     model = root.find("model")
+    if sensor_profile == "balanced":
+        # Docker uses software rendering. Keep navigation sensors and physics intact;
+        # reduce only the fallback RGB/thermal video rendered alongside Unity.
+        for name, width, height in (("camera", 320, 240), ("thermal", 160, 120)):
+            sensor = model.find(f"link/sensor[@name='{name}']")
+            if sensor is None:
+                raise ValueError(f"balanced sensor profile: missing {name}")
+            sensor.find("update_rate").text = "5"
+            sensor.find("camera/image/width").text = str(width)
+            sensor.find("camera/image/height").text = str(height)
     plugins = model.findall("plugin")
     vel = [p for p in plugins if p.get("filename") == VEL_CTRL]
     _expect("VelocityControl 플러그인 수", 1, len(vel))
@@ -236,6 +249,7 @@ def make_legged_world(
     world_text: str, *, wrench: bool = False, ramp_deg: float = 0.0, slope_deg: float = 0.0, slope_len: float = 3.0,
     contact: bool = False, real_time_factor: float = 1.0,
     stairs_h: float = 0.0, stairs_n: int = 3, pipes_d: float = 0.0, pipes_n: int = 5, plate_mu: float = 0.0,
+    sensor_profile: str = "full",
 ) -> str:
     """월드의 model://go2 include를 model://go2_legged로. include 이름(go2)은 유지 → 토픽명 불변.
 
@@ -250,6 +264,18 @@ def make_legged_world(
     uris[0].text = "model://go2_legged"
 
     world = root.find("world")
+    if sensor_profile not in ("full", "balanced"):
+        raise ValueError(f"sensor_profile must be full or balanced: {sensor_profile}")
+    if sensor_profile == "balanced":
+        scene = world.find("scene")
+        if scene is None:
+            scene = ET.SubElement(world, "scene")
+        shadows = scene.find("shadows")
+        if shadows is None:
+            shadows = ET.SubElement(scene, "shadows")
+        shadows.text = "false"
+        for shadow in world.findall("light/cast_shadows"):
+            shadow.text = "false"
     if real_time_factor != 1.0:
         rtf = world.find("physics/real_time_factor")
         _expect("physics real_time_factor 수", True, rtf is not None)
@@ -358,6 +384,7 @@ def write_legged_assets(
     payload_xyz: tuple = (0.0, 0.0, 0.0),
     calf_min: float | None = None,
     odom_3d: bool = False,
+    sensor_profile: str = "full",
 ) -> tuple:
     """변환한 모델·월드·브리지 yaml을 임시 dir에 쓰고 (world_file, bridge_yaml, models_dir)를 돌려준다.
 
@@ -371,10 +398,11 @@ def write_legged_assets(
 
     model_sdf = make_legged_model(
         read("models", "go2", "model.sdf"), mu, p_gain, d_gain, force_ctrl=force_ctrl, foot_r=foot_r, damping=damping, contact=contact,
-        payload_kg=payload_kg, payload_xyz=payload_xyz, calf_min=calf_min, odom_3d=odom_3d,
+        payload_kg=payload_kg, payload_xyz=payload_xyz, calf_min=calf_min, odom_3d=odom_3d, sensor_profile=sensor_profile,
     )
     world_sdf = make_legged_world(read("worlds", f"{world}.sdf"), wrench=wrench, ramp_deg=ramp_deg, slope_deg=slope_deg, slope_len=slope_len, contact=contact,
         real_time_factor=real_time_factor, stairs_h=stairs_h, stairs_n=stairs_n, pipes_d=pipes_d, pipes_n=pipes_n, plate_mu=plate_mu,
+        sensor_profile=sensor_profile,
     )
     # ponytail: 실행마다 임시 dir 하나가 남는다(수십 KB). 거슬리면 런치 종료 핸들러에서 삭제
     out = tempfile.mkdtemp(prefix="go2_legged_")

@@ -21,10 +21,12 @@ import numpy as np
 import rclpy
 from geometry_msgs.msg import PoseStamped, Twist
 from nav_msgs.msg import Odometry
+from rosgraph_msgs.msg import Clock
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image, JointState
 from std_msgs.msg import Bool, Float32, String
+from sim_clock import ClockThrottle
 
 
 def ros_stamp(stamp) -> dict:
@@ -231,7 +233,7 @@ class BridgeHub:
 
 
 class GazeboUnityBridgeNode(Node):
-    def __init__(self, hub: BridgeHub) -> None:
+    def __init__(self, hub: BridgeHub, clock_hz: int = 0) -> None:
         super().__init__("gazebo_unity_bridge")
         self.hub = hub
         self.hub.ros_node = self
@@ -239,6 +241,10 @@ class GazeboUnityBridgeNode(Node):
         self._last_joint = 0.0
         self._odom_count = 0
         self._joint_count = 0
+        if clock_hz:
+            self._clock_gate = ClockThrottle(clock_hz)
+            self._clock_pub = self.create_publisher(Clock, '/clock', 10)
+            self.create_subscription(Clock, '/clock_raw', self._on_clock, qos_profile_sensor_data)
 
         self.pub_cmd = self.create_publisher(Twist, "/cmd_vel", 10)
         self.pub_gas = self.create_publisher(Float32, "/gas/concentration", 10)
@@ -260,6 +266,11 @@ class GazeboUnityBridgeNode(Node):
         self.create_subscription(Image, "/thermal/image", self._on_gz_thermal, qos_profile_sensor_data)
 
         self.create_timer(5.0, self._log_stats)
+
+    def _on_clock(self, msg: Clock) -> None:
+        stamp = msg.clock.sec * 1_000_000_000 + msg.clock.nanosec
+        if self._clock_gate.accept(stamp):
+            self._clock_pub.publish(msg)
 
     def publish_cmd_vel(self, vx: float, vy: float, wz: float) -> None:
         if not (math.isfinite(vx) and math.isfinite(vy) and math.isfinite(wz)):
@@ -434,7 +445,7 @@ async def run_servers(args: argparse.Namespace) -> None:
     hub = BridgeHub(loop)
 
     rclpy.init()
-    node = GazeboUnityBridgeNode(hub)
+    node = GazeboUnityBridgeNode(hub, args.clock_hz)
     ros_thread = threading.Thread(target=rclpy.spin, args=(node,), daemon=True)
     ros_thread.start()
 
@@ -467,7 +478,10 @@ def main() -> None:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--ws-port", type=int, default=9090)
     parser.add_argument("--video-port", type=int, default=8090)
+    parser.add_argument("--clock-hz", type=int, default=0)
     args = parser.parse_args()
+    if not 0 <= args.clock_hz <= 1000:
+        parser.error('--clock-hz must be between 0 and 1000')
     asyncio.run(run_servers(args))
 
 

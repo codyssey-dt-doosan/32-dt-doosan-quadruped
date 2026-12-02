@@ -15,6 +15,18 @@ SLOPE_DEG="${SLOPE_DEG:-0.0}"
 # 경사로 통과 판정(⑤-2): unity_plant는 위층 순찰이라 기본으로 켠다 — 켜면 /elevation_map 값이 막힘 표시
 if [ "$WORLD" = "unity_plant" ]; then TRAV="${TRAV:-true}"; else TRAV="${TRAV:-false}"; fi
 RTF="${RTF:-0.5}"
+SENSOR_PROFILE="${SENSOR_PROFILE:-balanced}"
+V_MAX="${V_MAX:-0.8}"  # Stability first; override only after testing the terrain.
+PLANNER="${PLANNER:-heading_scan}"
+SPEED_SCHEDULE="${SPEED_SCHEDULE:-true}"
+CLOCK_HZ="${CLOCK_HZ:-200}"
+if [[ ! "$CLOCK_HZ" =~ ^[0-9]+$ ]] || (( CLOCK_HZ > 1000 )); then
+  echo 'CLOCK_HZ must be an integer from 0 to 1000' >&2
+  exit 2
+fi
+if [ "$MODE" = "walk" ]; then CLOCK_HZ=0; fi  # Torque control requires the original 1 kHz clock.
+CLOCK_TOPIC=/clock
+if (( CLOCK_HZ > 0 )); then CLOCK_TOPIC=/clock_raw; fi
 # 점검 노드(옵트인): Unity가 계산한 가스·열화상을 ROS inspection_ros가 판정해 /inspection/status로 Unity HUD에 돌려준다
 INSPECT="${INSPECT:-false}"
 # 컨테이너(compose.yaml)는 0.0.0.0 — 호스트 노출은 compose의 127.0.0.1 포트 매핑이 막는다
@@ -32,6 +44,8 @@ fi
 export GZ_IP=127.0.0.1
 export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+# Avoid excessive llvmpipe worker overhead when Docker renders Gazebo cameras on CPU.
+export LP_NUM_THREADS="${LP_NUM_THREADS:-2}"
 # shellcheck disable=SC1091
 source "$REPO_ROOT/install/setup.bash"
 
@@ -41,13 +55,14 @@ if [ "$MODE" = "walk" ]; then
   # shellcheck disable=SC2086
   ros2 launch mpc_controller walk.launch.py gui:=false "world:=$WORLD" "slope_deg:=$SLOPE_DEG" "real_time_factor:=$RTF" ${WALK_ARGS:-} &
 else
-  echo "=== Starting Gazebo Headless + Full System 12-DoF Legged + MPC (full_system.launch.py locomotion:=legged world:=$WORLD) ==="
-  ros2 launch simulation full_system.launch.py gui:=false locomotion:=legged inspection:=false gas_safety:=false "world:=$WORLD" "traversability:=$TRAV" &
+  echo "=== Starting Gazebo Headless + Full System 12-DoF Legged ($PLANNER, world=$WORLD) ==="
+  ros2 launch simulation full_system.launch.py gui:=false locomotion:=legged inspection:=false gas_safety:=false "world:=$WORLD" "traversability:=$TRAV" \
+    "sensor_profile:=$SENSOR_PROFILE" "v_max:=$V_MAX" "planner:=$PLANNER" "speed_schedule:=$SPEED_SCHEDULE" "clock_topic:=$CLOCK_TOPIC" &
 fi
 GZ_PID=$!
 
 echo "=== Starting Native Gazebo <-> Unity <-> Three.js Bridge (:9090 WS, :8090 MJPEG) ==="
-python3 "$REPO_ROOT/unity/tools/gazebo_unity_bridge.py" --host "$BIND_HOST" --ws-port 9090 --video-port 8090 &
+python3 "$REPO_ROOT/unity/tools/gazebo_unity_bridge.py" --host "$BIND_HOST" --ws-port 9090 --video-port 8090 --clock-hz "$CLOCK_HZ" &
 BRIDGE_PID=$!
 
 INSP_PID=""

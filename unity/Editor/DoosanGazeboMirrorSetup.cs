@@ -17,12 +17,13 @@ public static class DoosanGazeboMirrorSetup
     static DoosanGazeboMirrorSetup() { if (SessionState.GetBool(CliRunning, false)) EditorApplication.update += CliTick; }
 
     /// <summary>CLI: Unity -projectPath &lt;project&gt; -executeMethod DoosanGazeboMirrorSetup.RunCli — opens the mirror scene, plays at
-    /// 30 fps, writes Logs/GazeboMirrorRun.json every 2 s and exits when Logs/GazeboMirrorStop appears (0 if /odom was mirrored, else 2).</summary>
+    /// 20 fps, writes Logs/GazeboMirrorRun.json every 2 s and exits when Logs/GazeboMirrorStop appears (0 if /odom was mirrored, else 2).</summary>
     public static void RunCli()
     {
         EditorSceneManager.OpenScene(ScenePath);
         File.Delete(StopFile);
-        QualitySettings.vSyncCount = 0; Application.targetFrameRate = 30;
+        ConfigurePreview(GameObject.Find("Spot_Robot").GetComponent<UnityRosBridge>());
+        QualitySettings.vSyncCount = 0; Application.targetFrameRate = 20;
         SessionState.SetBool(CliRunning, true);
         EditorApplication.update += CliTick;
         EditorApplication.isPlaying = true;
@@ -63,10 +64,23 @@ public static class DoosanGazeboMirrorSetup
         bridge.publishLidar = false;
         bridge.publishImu = false;
         bridge.publishCamera = true;
-        bridge.cameraHz = 10f;
+        ConfigurePreview(bridge);
         drive.gazeboMirror = true;
 
         EditorSceneManager.SaveScene(scene, ScenePath);
         Debug.Log("Created Gazebo Mirror scene: " + ScenePath);
+    }
+
+    static void ConfigurePreview(UnityRosBridge bridge)
+    {
+        bridge.cameraHz = 5f;
+        bridge.imageWidth = 320;
+        bridge.imageHeight = 240;
+        var inspection = bridge.GetComponent<UnityPlantInspection>();
+        if (inspection)
+        {
+            inspection.thermalWidth = 40;
+            inspection.thermalHeight = 30;
+        }
     }
 }
