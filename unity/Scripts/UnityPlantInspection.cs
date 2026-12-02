@@ -60,18 +60,22 @@ public class UnityPlantInspection : MonoBehaviour
     }
     void OnGUI()
     {
-        GUI.color=Color.white;GUI.Box(new Rect(16,90,530,190),GUIContent.none);
-        GUI.Label(new Rect(28,96,505,24),"SIMULATED PLANT INSPECTION | ROS 2");
-        GUI.Label(new Rect(28,120,505,24),mission);
+        var drive=GetComponent<DoosanReferencePatrol>();
+        var matrix=DoosanHudLayout.Begin(drive?drive.corridorCamera:null,true,out _,out var panel);
+        GUI.color=Color.white;GUI.Box(panel,GUIContent.none);
+        float x=panel.x+10,textWidth=panel.width-116;
+        GUI.Label(new Rect(x,panel.y+3,textWidth,18),"INSPECTION  |  "+mission);
         bool fresh=status!=null&&Time.realtimeSinceStartupAsDouble-statusReceived<2;
-        string gaugeLabel="Gauge: awaiting a valid camera reading";
+        string gaugeLabel="Gauge: waiting for camera reading";
         if(fresh&&status.gauge_valid){
             gaugeLabel=status.gauges_bar!=null&&status.gauges_bar.Length==3?"G1 / G2 / G3: "+string.Join(" / ",Array.ConvertAll(status.gauges_bar,v=>v.ToString("F1")))+" bar":"Gauge: "+status.gauge_bar.ToString("F2")+" bar";
         }
-        GUI.Label(new Rect(28,145,380,24),gaugeLabel);
-        GUI.Label(new Rect(28,169,380,24),fresh&&status.thermal_valid?"Thermal: "+status.temperature_c.ToString("F1")+" C"+(status.thermal_alert?"  HOT":"") : "Thermal: no fresh data");
-        GUI.Label(new Rect(28,193,380,24),fresh&&status.gas_valid?"Gas: "+status.gas_ppm.ToString("F1")+" ppm | dose "+status.exposure_ppm_s.ToString("F1")+" ppm.s" : "Gas: no fresh data");
-        GUI.Label(new Rect(28,220,490,24),fresh&&status.gas_alert?"GAS ALARM: returning along the visited route":"Gauge scale: 0-100 bar | synthetic temperature/gas");
-        if(heatPreview)GUI.DrawTexture(new Rect(412,147,120,90),heatPreview,ScaleMode.ScaleToFit);
+        GUI.Label(new Rect(x,panel.y+23,textWidth,18),gaugeLabel);
+        string thermal=fresh&&status.thermal_valid?"Thermal: "+status.temperature_c.ToString("F1")+" C"+(status.thermal_alert?" HOT":""):"Thermal: no fresh data";
+        string gas=fresh&&status.gas_valid?"Gas: "+status.gas_ppm.ToString("F1")+" ppm   Dose: "+status.exposure_ppm_s.ToString("F1")+" ppm.s":"Gas: no fresh data";
+        GUI.Label(new Rect(x,panel.y+43,textWidth,18),thermal+"   "+gas);
+        GUI.Label(new Rect(x,panel.y+63,textWidth,18),fresh&&status.gas_alert?"GAS ALARM: returning along the visited route":"0-100 bar | synthetic temperature/gas");
+        if(heatPreview)GUI.DrawTexture(new Rect(panel.xMax-94,panel.y+15,80,60),heatPreview,ScaleMode.ScaleToFit);
+        GUI.matrix=matrix;
     }
 }

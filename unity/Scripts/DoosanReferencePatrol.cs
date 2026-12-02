@@ -122,20 +122,33 @@ public class DoosanReferencePatrol : MonoBehaviour
     {
         if(!followCamera)return;
         Vector3 target=transform.position+Vector3.up*.36f;
-        Vector3 desired=transform.position-transform.forward*followDistance+Vector3.up*followHeight;
+        // Body pitch/roll over pipes must not swing the chase camera above the robot.
+        Vector3 forward=Vector3.ProjectOnPlane(transform.forward,Vector3.up);
+        forward=forward.sqrMagnitude>1e-4f?forward.normalized:Vector3.forward;
+        Vector3 desired=transform.position-forward*followDistance+Vector3.up*followHeight;
         Vector3 delta=desired-target;
         if(Physics.SphereCast(target,.12f,delta.normalized,out var hit,delta.magnitude,1<<8,QueryTriggerInteraction.Ignore))desired=target+delta.normalized*Mathf.Max(.5f,hit.distance-.15f);
-        followCamera.transform.position=snap?desired:Vector3.Lerp(followCamera.transform.position,desired,1-Mathf.Exp(-8*Time.deltaTime));
-        followCamera.transform.LookAt(target);
+        Vector3 next=snap?desired:Vector3.Lerp(followCamera.transform.position,desired,1-Mathf.Exp(-8*Time.deltaTime));
+        Vector3 horizontal=Vector3.ProjectOnPlane(next-target,Vector3.up);
+        // On a sharp turn, smoothing can take the camera directly across the target.
+        if(horizontal.magnitude<Mathf.Min(.75f,followDistance*.4f)){
+            next=desired;horizontal=Vector3.ProjectOnPlane(next-target,Vector3.up);
+        }
+        next.y=Mathf.Min(next.y,target.y+horizontal.magnitude*Mathf.Tan(30f*Mathf.Deg2Rad));
+        followCamera.transform.position=next;
+        followCamera.transform.LookAt(target,Vector3.up);
     }
     [Serializable] class Observation{public float elapsed;public Vector3 start,end;public float distance;public bool grounded;public int waypoint;public bool animatorPlaying;}
     void OnGUI()
     {
+        var inspection=GetComponent<UnityPlantInspection>();
+        var matrix=DoosanHudLayout.Begin(corridorCamera,inspection&&inspection.isActiveAndEnabled,out var panel,out _);
         GUI.color=Color.white;
-        GUI.Box(new Rect(16,14,450,70),GUIContent.none);
-        GUI.Label(new Rect(28,22,430,24),"PLANT PATROL  |  "+(gazeboMirror?"GAZEBO MPC MIRROR":rosControl?"ROS 2":automatic?"AUTO":"MANUAL")+(paused?"  PAUSED":""));
+        GUI.Box(panel,GUIContent.none);
+        GUI.Label(new Rect(panel.x+10,panel.y+1,panel.width-20,18),"PLANT PATROL  |  "+(gazeboMirror?"GAZEBO PHYSICS MIRROR":rosControl?"ROS 2":automatic?"AUTO":"MANUAL")+(paused?"  PAUSED":""));
         var bridge=GetComponent<UnityRosBridge>();
-        GUI.Label(new Rect(28,46,430,24),gazeboMirror&&bridge?bridge.ConnectionStatus+" | "+(hasMirrorPose?"mirroring Gazebo /odom":"waiting for Gazebo /odom"):rosControl&&bridge?bridge.ConnectionStatus+" | "+(bridge.CommandFresh?"cmd_vel active":"waiting for cmd_vel"):"Space: pause   Tab: auto/manual   WASD: move   V: inset");
+        GUI.Label(new Rect(panel.x+10,panel.y+17,panel.width-20,18),gazeboMirror&&bridge?bridge.ConnectionStatus+" | "+(hasMirrorPose?"mirroring Gazebo /odom":"waiting for Gazebo /odom"):rosControl&&bridge?bridge.ConnectionStatus+" | "+(bridge.CommandFresh?"cmd_vel active":"waiting for cmd_vel"):"Space: pause   Tab: auto/manual   WASD: move   V: inset");
+        GUI.matrix=matrix;
     }
     void OnDrawGizmosSelected(){if(route==null)return;Gizmos.color=Color.cyan;for(int i=0;i<route.Length;i++)if(route[i]){Gizmos.DrawSphere(route[i].position,.12f);if(i>0&&route[i-1])Gizmos.DrawLine(route[i-1].position,route[i].position);}}
 }
