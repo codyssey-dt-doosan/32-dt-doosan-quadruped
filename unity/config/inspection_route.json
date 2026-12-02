@@ -114,6 +114,14 @@
             "inspection": false
         },
         {
+            "name": "Corridor_Clear_Return",
+            "x": 38.999996185302734,
+            "y": 0.94999760389328,
+            "dwell_s": 0.0,
+            "yaw": 3.141592653589793,
+            "inspection": false
+        },
+        {
             "name": "Corridor_Return",
             "x": 13.999999046325684,
             "y": -8.344650268554688e-7,

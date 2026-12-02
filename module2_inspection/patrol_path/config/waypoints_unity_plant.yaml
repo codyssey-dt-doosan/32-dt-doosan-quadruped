@@ -14,5 +14,6 @@ waypoints:
   - {name: Return_Aisle, x: 50.00, y: -6.05, yaw: 0.000, dwell_s: 0.0}
   - {name: Transit_6_0, x: 49.50, y: -1.30, yaw: 0.000, dwell_s: 0.0}
   - {name: Factory_Exit, x: 44.75, y: 0.45, yaw: 0.000, dwell_s: 0.0}
+  - {name: Corridor_Clear_Return, x: 39.00, y: 0.95, yaw: 3.142, dwell_s: 0.0}
   - {name: Corridor_Return, x: 14.00, y: -0.00, yaw: 0.000, dwell_s: 0.0}
   - {name: Home, x: 0.00, y: 0.00, yaw: 0.000, dwell_s: 0.0}
