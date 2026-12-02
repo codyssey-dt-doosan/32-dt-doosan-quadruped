@@ -1134,44 +1134,14 @@
     </model>
 
     <include>
-      <uri>model://pipe_debris</uri>
-      <name>debris_c1</name>
-      <pose>3.500 0.600 0.000 0 0 0.0000</pose>
-    </include>
-    <include>
-      <uri>model://pipe_debris</uri>
-      <name>debris_c2</name>
-      <pose>18.500 0.170 0.880 0 0 0.0380</pose>
-    </include>
-    <include>
       <uri>model://rubble_slab</uri>
       <name>rubble_c3</name>
       <pose>27.500 0.510 0.880 0 0 0.0380</pose>
     </include>
     <include>
-      <uri>model://pipe_debris</uri>
-      <name>debris_f1</name>
-      <pose>47.000 0.500 0.880 0 0 -0.0210</pose>
-    </include>
-    <include>
-      <uri>model://pipe_debris</uri>
-      <name>debris_f2</name>
-      <pose>55.500 3.660 0.880 0 0 0.0713</pose>
-    </include>
-    <include>
       <uri>model://rubble_slab</uri>
       <name>rubble_f3</name>
       <pose>57.800 3.830 0.880 0 0 0.0713</pose>
-    </include>
-    <include>
-      <uri>model://pipe_debris</uri>
-      <name>debris_f4</name>
-      <pose>64.530 -3.500 0.880 0 0 -1.7295</pose>
-    </include>
-    <include>
-      <uri>model://pipe_debris</uri>
-      <name>debris_f5</name>
-      <pose>60.000 -6.590 0.880 0 0 3.0881</pose>
     </include>
     <include>
       <uri>model://rubble_slab</uri>
