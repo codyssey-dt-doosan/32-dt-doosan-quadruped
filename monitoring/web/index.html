@@ -3,130 +3,77 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Doosan Quadruped 관제</title>
-  <link rel="stylesheet" href="styles.css?v=6" />
+  <meta name="theme-color" content="#101c2e" />
+  <title>Doosan Plant Operations · 통합 관제</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23101c2e'/%3E%3Cpath d='M8 22V10h8l8 6-8 6zm5-8v4h3l3-2-3-2z' fill='%23589bff'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="styles.css?v=10" />
   <script src="https://cdn.jsdelivr.net/npm/roslib@1.4.1/build/roslib.min.js"></script>
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
-      }
-    }
-  </script>
+  <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 </head>
 <body>
-  <header>
-    <div>
-      <h1>32-dt-doosan-quadruped</h1>
-      <p class="sub">Virtual Plant · Go2 Twin · 순찰 / 점검 / 가스 안전</p>
-    </div>
-    <div class="header-meta">
-      <span id="conn-badge" class="badge off">rosbridge 대기</span>
-      <label>
-        rosbridge
-        <input id="ws-url" type="text" spellcheck="false" />
-      </label>
-      <label>
-        영상
-        <input id="video-url" type="text" spellcheck="false" />
-      </label>
-      <label>
-        월드
-        <select id="world-select">
-          <option value="corridor">복도 45×3.5×4</option>
-          <option value="factory">공장 25×18×7</option>
-          <option value="unity">Unity 통합 플랜트</option>
-        </select>
-      </label>
-    </div>
-  </header>
-
-  <main>
-    <section class="card span-3 twin-card">
-      <div class="twin-head">
-        <h2>3D 트윈 (Three.js)</h2>
-        <div class="twin-tools">
-          <span class="legend"><i style="background:#3dba84"></i>순찰 목표</span>
-          <span class="legend"><i style="background:#d4a017"></i>복귀</span>
-          <span class="legend"><i style="background:#c4453c"></i>누출원 추정</span>
-          <span class="legend"><i style="background:#4fa3e0"></i>궤적</span>
-          <button id="btn-follow" type="button">로봇 추적</button>
-          <button id="btn-reset" type="button">시점 초기화</button>
-          <button id="btn-clear" type="button">궤적 지우기</button>
-        </div>
+  <svg class="icon-library" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="i-map" viewBox="0 0 24 24"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-3v10l-5-3"/></symbol>
+    <symbol id="i-events" viewBox="0 0 24 24"><path d="M8 4h12v16H8M4 6h1m-1 6h1m-1 6h1m7-10h4m-4 4h4m-4 4h3"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="m8 5 7 7-7 7"/></symbol>
+    <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 8M4 4v6h6"/></symbol>
+    <symbol id="i-route" viewBox="0 0 24 24"><circle cx="5" cy="5" r="2"/><circle cx="19" cy="19" r="2"/><path d="M5 7v7a4 4 0 0 0 4 4h1a4 4 0 0 0 0-8h4a5 5 0 0 1 5 5v2"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6zM8 12l3 3 5-6"/></symbol>
+    <symbol id="i-speed" viewBox="0 0 24 24"><path d="M4 19a10 10 0 1 1 16 0M12 4v3M5 8l2 2m12-2-2 2m-5 4 4-4"/><circle cx="12" cy="15" r="2"/></symbol>
+    <symbol id="i-gas" viewBox="0 0 24 24"><path d="M8 3c4 5 0 6-2 9a7 7 0 1 0 12 0c-1-2-4-4-4-8-1 3-2 4-3 5"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="i-robot" viewBox="0 0 24 24"><rect x="6" y="7" width="12" height="9" rx="2"/><path d="M9 7V4h6M6 10H3v7m15-7h3v7M8 16v5m8-5v5m-7-9h1m4 0h1"/></symbol>
+  </defs></svg>
+  <a class="skip-link" href="#overview">본문으로 이동</a>
+  <aside class="sidebar" aria-label="관제 탐색">
+    <a class="brand" href="#overview" aria-label="Doosan Plant Operations 홈"><span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 25V7h12l11 9-11 9zm7-12v6h4l4-3-4-3z" fill="currentColor"/></svg></span><span><strong>DOOSAN</strong><small>PLANT OPERATIONS</small></span></a>
+    <div class="sidebar-label">WORKSPACE</div>
+    <div class="site-switch"><span class="site-symbol">P</span><span><strong>Virtual Plant</strong><small>디지털 트윈 환경</small></span><span class="site-indicator"></span></div>
+    <div class="sidebar-label navigation-label">MONITORING</div>
+    <nav class="nav-links" aria-label="주요 메뉴">
+      <a aria-label="통합 관제" href="#overview" class="nav-link active" aria-current="page"><svg><use href="#i-grid"/></svg><span>통합 관제</span><span class="nav-count">01</span></a>
+      <a aria-label="디지털 트윈" href="#twin-panel" class="nav-link"><svg><use href="#i-map"/></svg><span>디지털 트윈</span></a>
+      <a aria-label="센서 모니터링" href="#camera-panel" class="nav-link"><svg><use href="#i-camera"/></svg><span>센서 모니터링</span></a>
+      <a aria-label="이벤트 기록" href="#events-panel" class="nav-link"><svg><use href="#i-events"/></svg><span>이벤트 기록</span></a>
+    </nav>
+    <div class="sidebar-label robot-label">CONNECTED ASSET</div>
+    <div class="asset-card"><div class="asset-avatar"><svg><use href="#i-robot"/></svg></div><div><strong>GO2-01</strong><small>사족보행 순찰 로봇</small></div><span id="asset-dot" class="status-dot muted"></span></div>
+    <div class="sidebar-bottom"><span class="simulation-tag">SIMULATION</span><p>플랜트 순찰 · 설비 점검<br>가스 안전 모니터링</p><span class="version">Doosan Digital Twin / 01</span></div>
+  </aside>
+  <div class="workspace">
+    <header class="topbar"><div class="breadcrumb">운영 센터<svg><use href="#i-arrow"/></svg><strong>통합 관제</strong></div><div class="topbar-actions"><span id="conn-badge" class="badge off">연결 확인 중</span><time id="system-clock"></time><button id="btn-settings" class="icon-button" aria-label="연결 설정" title="연결 설정"><svg><use href="#i-settings"/></svg></button></div></header>
+    <main id="overview">
+      <div class="page-heading"><div><p class="eyebrow">ROBOT OPERATIONS CENTER</p><h1>플랜트 통합 관제</h1><p class="page-description">로봇의 위치와 순찰·점검 상태를 실시간으로 확인합니다.</p></div><label class="world-field"><span>운영 구역</span><select id="world-select" aria-label="운영 구역 선택"><option value="unity" selected>Unity 통합 플랜트</option><option value="corridor">복도 구역</option><option value="factory">공장 구역</option></select></label></div>
+      <div id="connection-notice" class="connection-notice" role="status" hidden>로봇 연결을 기다리고 있습니다. 수신 전 데이터는 표시하지 않습니다.</div>
+      <section class="metrics" aria-label="핵심 운영 상태">
+        <article class="metric"><div class="metric-label">이동 속도<svg><use href="#i-speed"/></svg></div><div class="metric-value"><span id="speed-value">—</span><small>m/s</small></div><div id="speed-caption" class="metric-caption">주행 데이터 수신 대기</div></article>
+        <article class="metric"><div class="metric-label">순찰 상태<svg><use href="#i-route"/></svg></div><div id="mission-title" class="metric-value text-value">수신 대기</div><div id="mission-caption" class="metric-caption">경유점 정보를 기다리고 있습니다</div></article>
+        <article class="metric"><div class="metric-label">가스 농도<svg><use href="#i-gas"/></svg></div><div class="metric-value"><span id="gas">—</span><small>ppm</small><span id="gas-level" class="status-chip neutral">수신 대기</span></div><div class="bar" aria-label="가스 농도, 0~100 ppm"><div id="gas-bar"></div></div></article>
+        <article class="metric"><div class="metric-label">전도 감시<svg><use href="#i-shield"/></svg></div><div id="fall-label" class="metric-value text-value">수신 대기</div><div id="fall-caption" class="metric-caption">로봇의 전도 상태를 확인합니다</div></article>
+      </section>
+      <div class="monitor-grid">
+        <section id="twin-panel" class="panel twin-card" aria-labelledby="twin-title">
+          <div class="panel-head"><div class="panel-title"><span class="section-icon"><svg><use href="#i-map"/></svg></span><h2 id="twin-title">실시간 플랜트</h2><span class="subtle-label">DIGITAL TWIN</span></div><span id="map-status" class="status-chip neutral">수신 대기</span></div>
+          <div class="map-viewport"><div id="twin3d" aria-label="로봇 위치와 이동 경로를 표시하는 3D 플랜트"></div><div class="map-location"><span id="map-location-dot" class="status-dot muted"></span><span id="map-world">Unity 통합 플랜트</span><span class="map-location-divider"></span>GO2-01</div><div class="map-tools"><button id="btn-follow" class="map-button" type="button" aria-label="로봇 추적" aria-pressed="false" title="로봇 추적"><svg><use href="#i-target"/></svg></button><button id="btn-reset" class="map-button" type="button" aria-label="시점 초기화" title="시점 초기화"><svg><use href="#i-reset"/></svg></button><button id="btn-clear" class="map-button" type="button" aria-label="궤적 지우기" title="궤적 지우기"><svg><use href="#i-route"/></svg></button></div><div class="map-help">드래그하여 회전 · 스크롤하여 확대</div></div>
+          <div class="map-footer"><div class="legends"><span><i class="legend-patrol"></i>순찰 목표</span><span><i class="legend-return"></i>복귀 목표</span><span><i class="legend-seek"></i>누출원 추정</span><span><i class="legend-trail"></i>이동 궤적</span></div><span class="map-unit">좌표 단위: m</span></div>
+        </section>
+        <section id="camera-panel" class="panel cam-card" aria-labelledby="camera-title"><div class="panel-head"><div class="panel-title"><span class="section-icon"><svg><use href="#i-camera"/></svg></span><h2 id="camera-title">로봇 시야</h2></div><span class="subtle-label">2 CHANNELS</span></div><div class="camera-feeds">
+          <figure class="cam off" aria-label="전방 카메라" data-topic="/camera/image" data-alt-topic="/inspection/gauge_debug"><img alt="로봇 전방 영상"/><figcaption><span class="cam-name"><i></i>전방 카메라</span><span class="cam-state">연결 대기</span></figcaption><span class="camera-index">CAM 01 / RGB</span></figure>
+          <figure class="cam off" aria-label="열화상 카메라" data-topic="/thermal/image" data-unity-topic="/thermal/color"><img alt="로봇 열화상 영상"/><figcaption><span class="cam-name"><i></i>열화상 카메라</span><span class="cam-state">연결 대기</span></figcaption><span class="camera-index">CAM 02 / THERMAL</span></figure>
+        </div><div class="camera-footer"><span id="camera-summary">영상 연결 확인 중</span><button id="btn-cam-overlay" class="text-button" type="button" aria-pressed="false">게이지 판독 보기</button></div></section>
       </div>
-      <div id="twin3d"></div>
-    </section>
-
-    <section class="card cam-card">
-      <div class="twin-head">
-        <h2>로봇 카메라</h2>
-        <div class="twin-tools">
-          <button id="btn-cam-overlay" type="button" title="/inspection/gauge_debug">판독 오버레이</button>
-        </div>
+      <div class="detail-grid">
+        <section class="panel telemetry-panel" aria-labelledby="robot-title"><div class="panel-head"><div class="panel-title"><h2 id="robot-title">로봇 텔레메트리</h2></div><span class="asset-id">GO2-01</span></div><dl class="data-list"><dt>위치 X · Y · Z <small>m</small></dt><dd id="pose">—</dd><dt>자세 R · P · Y <small>deg / odom</small></dt><dd id="rpy">—</dd><dt>현재 속도</dt><dd id="twist">—</dd><dt>순찰 목표 <small>X · Y</small></dt><dd id="goal">—</dd></dl><div class="panel-footnote"><span id="telemetry-dot" class="status-dot muted"></span><span id="last-update">주행 데이터 수신 대기</span></div></section>
+        <section class="panel inspection-panel" aria-labelledby="inspection-title"><div class="panel-head"><div class="panel-title"><h2 id="inspection-title">설비 점검 · 안전</h2></div><span class="subtle-label">INSPECTION</span></div><dl class="data-list"><dt>게이지 판독</dt><dd><span id="gauge">—</span><small>bar</small></dd><dt>열화상 알람</dt><dd id="thermal">수신 대기</dd><dt>가스 복귀 상태</dt><dd id="rth">수신 대기</dd><dt>미션 원본 상태</dt><dd id="mission" class="raw-status">—</dd></dl><div class="panel-footnote">가스 주의 20 · 경보 50 ppm <span class="simulation-note">시뮬레이션 기준</span></div></section>
+        <section id="events-panel" class="panel events-panel" aria-labelledby="events-title"><div class="panel-head"><div class="panel-title"><h2 id="events-title">운영 이벤트</h2><span id="event-count" class="count-badge">0</span></div><button id="btn-clear-events" class="text-button">기록 지우기</button></div><ol id="event-list" class="event-list" aria-label="현재 화면에서 수신한 운영 이벤트"><li class="empty-events">수신된 이벤트가 없습니다.</li></ol><div class="panel-footnote">현재 접속 세션의 기록 · 수신 시각 기준</div></section>
       </div>
-      <figure class="cam off" aria-label="전방 카메라" data-topic="/camera/image" data-alt-topic="/inspection/gauge_debug">
-        <img alt="" />
-        <figcaption><span class="cam-name">전방</span><span class="cam-state">신호 없음</span></figcaption>
-      </figure>
-      <figure class="cam off" aria-label="열화상 카메라" data-topic="/thermal/image" data-unity-topic="/thermal/color">
-        <img alt="" />
-        <figcaption><span class="cam-name">열화상</span><span class="cam-state">신호 없음</span></figcaption>
-      </figure>
-    </section>
-
-    <section class="card">
-      <h2>로봇 트윈</h2>
-      <dl>
-        <dt>위치</dt><dd id="pose">—</dd>
-        <dt>자세</dt><dd id="rpy">—</dd>
-        <dt>속도</dt><dd id="twist">—</dd>
-      </dl>
-    </section>
-
-    <section class="card">
-      <h2>순찰</h2>
-      <dl>
-        <dt>미션</dt><dd id="mission">idle</dd>
-        <dt>목표</dt><dd id="goal">—</dd>
-      </dl>
-    </section>
-
-    <section class="card">
-      <h2>점검</h2>
-      <dl>
-        <dt>게이지</dt><dd id="gauge">—</dd>
-        <dt>열화상 알람</dt><dd id="thermal">정상</dd>
-      </dl>
-    </section>
-
-    <section class="card">
-      <h2>가스 안전</h2>
-      <dl>
-        <dt>농도</dt><dd id="gas">0.0</dd>
-        <dt>복귀</dt><dd id="rth">대기</dd>
-      </dl>
-      <div class="bar"><div id="gas-bar"></div></div>
-    </section>
-
-    <section class="card span-2">
-      <h2>모듈 상태</h2>
-      <ul class="modules">
-        <li>elevation_map <span>보행</span></li>
-        <li>mpc_controller <span>보행</span></li>
-        <li>fall_recovery <span>보행</span></li>
-        <li>gauge_ocr <span>점검</span></li>
-        <li>thermal_fusion <span>점검</span></li>
-        <li>patrol_path <span>순찰</span></li>
-        <li>plume_sim <span>가스</span></li>
-        <li>source_seeking <span>가스</span></li>
-        <li>return_to_home <span>가스</span></li>
-      </ul>
-    </section>
-  </main>
-
-  <footer>캡처는 REPORT.md · docs/captures 에 첨부</footer>
-  <script type="module" src="app.js?v=7"></script>
+      <footer class="page-footer"><span>DOOSAN <b>/</b> DIGITAL TWIN OPERATIONS</span><span>시뮬레이션 환경 · 실제 설비 제어 없음</span></footer>
+    </main>
+  </div>
+  <dialog id="connection-dialog" aria-labelledby="settings-title"><form id="connection-form"><div class="dialog-head"><div><p class="eyebrow">CONNECTION</p><h2 id="settings-title">연결 설정</h2></div><button id="btn-close-settings" type="button" class="icon-button" aria-label="설정 닫기"><svg><use href="#i-close"/></svg></button></div><p class="dialog-description">로봇 상태와 카메라 영상을 수신할 주소를 설정합니다.</p><label class="input-field">로봇 상태 서버 <span>WebSocket</span><input id="ws-url" type="text" spellcheck="false" autocomplete="off" required placeholder="ws://127.0.0.1:9090"/></label><label class="input-field">카메라 영상 서버 <span>HTTP</span><input id="video-url" type="text" spellcheck="false" autocomplete="off" required placeholder="http://127.0.0.1:8090"/></label><p id="connection-error" class="form-error" role="alert"></p><div class="dialog-actions"><button id="btn-demo" type="button" class="secondary-button">데모 미리보기</button><button type="submit" class="primary-button">설정 적용</button></div></form></dialog>
+  <script type="module" src="app.js?v=10"></script>
 </body>
 </html>

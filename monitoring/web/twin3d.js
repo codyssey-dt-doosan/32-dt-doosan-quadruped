@@ -112,22 +112,22 @@ export const WORLDS = {
 };
 
 const COLORS = {
-  floor: 0x1b232d,
-  grid: 0x2a3542,
-  wall: 0x3a4757,
+  floor: 0xaabfd2,
+  grid: 0xb2c2d3,
+  wall: 0x7189a2,
   obstacle: 0x6b7787,
   tank: 0xb8c2cc,
   gauge: 0xe8eef4,
   robot: 0xe87722,
   leg: 0x2b3440,
-  trail: 0x4fa3e0,
-  waypoint: 0x8b9aab,
+  trail: 0x2468d9,
+  waypoint: 0x526f93,
   goal: 0x3dba84,
   rth: 0xd4a017,
   seek: 0xc4453c,
 };
 
-function makeLabel(text, color = "#e8eef4") {
+function makeLabel(text, color = "#425b78") {
   const c = document.createElement("canvas");
   c.width = 256;
   c.height = 64;
@@ -135,7 +135,7 @@ function makeLabel(text, color = "#e8eef4") {
   g.font = "600 28px 'IBM Plex Sans KR', sans-serif";
   g.textAlign = "center";
   g.textBaseline = "middle";
-  g.fillStyle = "rgba(15,20,25,0.75)";
+  g.fillStyle = "rgba(255,255,255,0.92)";
   const w = Math.min(250, g.measureText(text).width + 24);
   g.fillRect(128 - w / 2, 12, w, 40);
   g.fillStyle = color;
@@ -268,11 +268,12 @@ export class Twin3D {
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x0f1419);
+    this.scene.background = new THREE.Color(0xedf2f6);
     this.camera = new THREE.PerspectiveCamera(50, 1, 0.1, 500);
     this.camera.up.set(0, 1, 0);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
+    this.controls.addEventListener("start", () => { this.defaultView = false; });
     this.controls.maxPolarAngle = Math.PI / 2 - 0.05;
 
     // ROS(z-up) → three(y-up)
@@ -331,7 +332,7 @@ export class Twin3D {
 
     const fz = (x, y) => floorZ(w, x, y);
     const floorMat = new THREE.MeshStandardMaterial({ color: COLORS.floor, roughness: 0.9 });
-    const wallMat = new THREE.MeshStandardMaterial({ color: COLORS.wall, transparent: true, opacity: 0.35 });
+    const wallMat = new THREE.MeshStandardMaterial({ color: COLORS.wall, transparent: true, opacity: 0.25 });
     if (w.rooms) {
       // 구간별 바닥(윗면 = r.z), 경사로 판, 높이가 다른 벽 구간
       for (const r of w.rooms) {
@@ -508,8 +509,24 @@ export class Twin3D {
     const [cx, cy, cz] = this.world.camera;
     const [ox, oy] = this.world.origin || [0, 0];
     // ROS (x,y,z) → three (x, z, -y)
-    this.camera.position.set(cx, cz, -cy);
     this.controls.target.set(ox, 0, -oy);
+    const back = new THREE.Vector3(cx, cz, -cy).sub(this.controls.target).normalize();
+    const right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), back).normalize();
+    const up = new THREE.Vector3().crossVectors(back, right).normalize();
+    this.scene.updateMatrixWorld(true);
+    const bounds = new THREE.Box3().setFromObject(this.worldGroup);
+    const tanV = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    const tanH = tanV * this.camera.aspect;
+    let distance = 1;
+    for (const x of [bounds.min.x, bounds.max.x])
+      for (const y of [bounds.min.y, bounds.max.y])
+        for (const z of [bounds.min.z, bounds.max.z]) {
+          const point = new THREE.Vector3(x, y, z).sub(this.controls.target);
+          distance = Math.max(distance, point.dot(back) + Math.abs(point.dot(right)) / tanH,
+            point.dot(back) + Math.abs(point.dot(up)) / tanV);
+        }
+    this.camera.position.copy(this.controls.target).addScaledVector(back, distance * 1.08);
+    this.defaultView = true;
     this.controls.update();
   }
 
@@ -568,6 +585,7 @@ export class Twin3D {
     this.renderer.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    if (this.defaultView && this.world && !this.follow) this.resetView();
   }
 
   tick() {

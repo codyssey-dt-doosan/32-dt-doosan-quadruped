@@ -30,9 +30,9 @@ ros2 launch rosbridge_server rosbridge_websocket_launch.xml
 | `/inspection/thermal_alert` | `std_msgs/msg/Bool` | 로봇 몸체 빨강 발광 |
 | `/gas/concentration` | `std_msgs/msg/Float32` | 로봇 주변 링 색·크기 |
 
-- 주소 기본값은 `ws://<페이지 호스트>:9090`. 헤더 입력창이나 `?ws=ws://192.168.0.10:9090` 으로 바꾼다.
+- 주소 기본값은 `ws://<페이지 호스트>:9090`. 오른쪽 위 연결 설정이나 `?ws=ws://192.168.0.10:9090` 으로 바꾼다.
 - `?world=factory` 로 시작 월드를 지정한다.
-- rosbridge 가 없으면 웨이포인트를 도는 목업 데이터로 동작한다.
+- 연결이 없으면 값을 표시하지 않고 수신 대기 상태를 유지한다. 연결 설정의 데모 미리보기 또는 `?demo=1`로만 목업을 시작하며 데모 표시를 유지한다.
 - Three.js / roslib.js 는 jsDelivr CDN 에서 받으므로 인터넷 연결이 필요하다.
 
 ## 로봇 카메라
@@ -45,7 +45,7 @@ ros2 launch rosbridge_server rosbridge_websocket_launch.xml
 | 전방 + 판독 오버레이 버튼 | `/inspection/gauge_debug` |
 | 열화상 | `/thermal/image` (320×240) |
 
-- 주소는 헤더의 "영상" 입력창이나 `?video=http://192.168.0.10:8090` 으로 바꾼다.
+- 주소는 연결 설정의 "카메라 영상 서버" 입력창이나 `?video=http://192.168.0.10:8090` 으로 바꾼다.
 - 스트림이 끊기면 NO SIGNAL 을 띄우고 3초마다 다시 붙는다.
 
 Docker(Windows)에서 시뮬레이션 + rosbridge + 영상 서버를 함께 띄우기:
