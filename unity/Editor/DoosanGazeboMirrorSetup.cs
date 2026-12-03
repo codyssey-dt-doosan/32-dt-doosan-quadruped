@@ -25,6 +25,7 @@ public static class DoosanGazeboMirrorSetup
         ConfigurePreview(GameObject.Find("Spot_Robot").GetComponent<UnityRosBridge>());
         QualitySettings.vSyncCount = 0; Application.targetFrameRate = 20;
         SessionState.SetBool(CliRunning, true);
+        EditorApplication.update -= CliTick;
         EditorApplication.update += CliTick;
         EditorApplication.isPlaying = true;
     }

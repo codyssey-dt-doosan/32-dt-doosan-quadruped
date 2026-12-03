@@ -1,0 +1,44 @@
+{
+  "date": "2026-12-03",
+  "feature": "Unity fresh Play restarts existing Docker sim before accepting odometry",
+  "unit_tests_passed": 5,
+  "initial_cli_play": {
+    "requestId": "5e440de49ca947c5af3920746a07d970",
+    "success": true,
+    "durationSeconds": 2.781
+  },
+  "first_editor_replay": {
+    "requestId": "7c5df5ea3c0f44bebbfe3af9ec7451bd",
+    "success": true,
+    "durationSeconds": 2.152,
+    "patrol_elapsed_wall_seconds": 0.0,
+    "unity_position": {
+      "x": -44.013648986816406,
+      "y": -0.829608678817749,
+      "z": 0.5499253869056702
+    }
+  },
+  "latest_editor_replay": {
+    "requestId": "4192deecb73a4140886a686f7f47dab5",
+    "success": true,
+    "error": "",
+    "durationSeconds": 2.009
+  },
+  "latest_unity": {
+    "time": 345.01605316700005,
+    "connected": true,
+    "odom": 1827,
+    "fps": 19.53070640563965,
+    "position": {
+      "x": -18.987401962280273,
+      "y": 0.04500012472271919,
+      "z": 0.5305818319320679
+    }
+  },
+  "notes": [
+    "Editor play state changes were exercised through Unity menus and the Play shortcut.",
+    "No separate terminal restart was issued between the editor replay observations.",
+    "Runtime standalone builds do not invoke Docker.",
+    "Robot physics, current speed and dashboard settings were kept."
+  ]
+}

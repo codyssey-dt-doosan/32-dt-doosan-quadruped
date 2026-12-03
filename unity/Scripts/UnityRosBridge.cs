@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Doosan.Ros2;
@@ -15,6 +16,8 @@ public class UnityRosBridge : MonoBehaviour
     [Tooltip("Mirror external Gazebo /odom pose instead of driving CharacterController and publishing /odom.")]
     public bool gazeboMirror=false;
     public bool mirrorRelativeOrigin=true;
+    [Tooltip("Gazebo mirror: cap Unity's frame rate so HDRP leaves CPU for Gazebo on the same machine (0 = no cap). Uncapped Play drops Gazebo RTF to ~0.1, which makes the mirrored robot crawl.")]
+    public int mirrorTargetFps=20;
     public float commandTimeout=.5f;
     public float maxLinearSpeed=1.5f,maxAngularSpeed=2f;
     public float odometryHz=20,cameraHz=5,lidarHz=5;
@@ -29,7 +32,15 @@ public class UnityRosBridge : MonoBehaviour
     public Vector3 originUnity;
     public float originYawDegrees=90;
 
-    public string ConnectionStatus=>transport?.Status??"Disconnected";
+    public string ConnectionStatus {
+        get {
+#if UNITY_EDITOR
+            if(gazeboMirror&&UnityEditor.SessionState.GetBool("Doosan.GazeboPlayReset.Pending",false))return "Restarting simulation...";
+            if(gazeboMirror&&UnityEditor.SessionState.GetBool("Doosan.GazeboPlayReset.Failed",false))return "Restart failed; check Unity Console";
+#endif
+            return transport?.Status??"Disconnected";
+        }
+    }
     public bool Connected=>transport!=null&&transport.Connected;
     public bool CommandFresh=>Connected&&lastCommandTicks!=0&&RosbridgeTransport.Age(lastCommandTicks)<commandTimeout;
     public int AcceptedCommands{get;private set;}
@@ -52,10 +63,28 @@ public class UnityRosBridge : MonoBehaviour
     RenderTexture cameraTarget;
     Texture2D readback;
     bool cameraErrorReported;
+    int savedTargetFrameRate=-1,savedVSync=-1;
 
     void OnEnable()
     {
         if(!Application.isPlaying)return;
+#if UNITY_EDITOR
+        if(gazeboMirror&&(UnityEditor.SessionState.GetBool("Doosan.GazeboPlayReset.Pending",false)||UnityEditor.SessionState.GetBool("Doosan.GazeboPlayReset.Failed",false))){
+            drive=GetComponent<DoosanReferencePatrol>();drive.gazeboMirror=true;drive.ClearRosCommand();drive.ClearMirrorPose();
+            StartCoroutine(WaitForPlayReset());return;
+        }
+#endif
+        InitializeBridge();
+    }
+#if UNITY_EDITOR
+    IEnumerator WaitForPlayReset()
+    {
+        while(UnityEditor.SessionState.GetBool("Doosan.GazeboPlayReset.Pending",false)||UnityEditor.SessionState.GetBool("Doosan.GazeboPlayReset.Failed",false))yield return null;
+        if(isActiveAndEnabled)InitializeBridge();
+    }
+#endif
+    void InitializeBridge()
+    {
         drive=GetComponent<DoosanReferencePatrol>();drive.rosControl=controlFromRos;drive.gazeboMirror=gazeboMirror;drive.ClearRosCommand();drive.ClearMirrorPose();
         if(originAtStart){originUnity=transform.position;originYawDegrees=transform.eulerAngles.y;}
         originRotation=Quaternion.Euler(0,originYawDegrees,0);
@@ -84,6 +113,10 @@ public class UnityRosBridge : MonoBehaviour
         try{transport=new RosbridgeTransport(serverUrl,ops.ToArray());transport.Start();}
         catch(Exception ex){Debug.LogError("ROS connection configuration: "+ex.Message,this);}
         Application.runInBackground=true;
+        if(gazeboMirror&&mirrorTargetFps>0){
+            savedTargetFrameRate=Application.targetFrameRate;savedVSync=QualitySettings.vSyncCount;
+            QualitySettings.vSyncCount=0;Application.targetFrameRate=mirrorTargetFps;
+        }
         if(publishCamera&&sensorCamera){
             imageWidth=Mathf.Clamp(imageWidth,32,1280);imageHeight=Mathf.Clamp(imageHeight,24,960);
             cameraTarget=new RenderTexture(imageWidth,imageHeight,24,RenderTextureFormat.ARGB32,RenderTextureReadWrite.sRGB);cameraTarget.Create();
@@ -198,10 +231,12 @@ public class UnityRosBridge : MonoBehaviour
     }
     void OnDisable()
     {
+        StopAllCoroutines();
         transport?.Dispose();transport=null;lastCommandTicks=0;CommandLinear=CommandAngular=0;
         if(drive)drive.ClearRosCommand();
         if(sensorCamera)sensorCamera.targetTexture=null;
         if(cameraTarget){cameraTarget.Release();Destroy(cameraTarget);cameraTarget=null;}
         if(readback){Destroy(readback);readback=null;}
+        if(savedVSync>=0){QualitySettings.vSyncCount=savedVSync;Application.targetFrameRate=savedTargetFrameRate;savedVSync=savedTargetFrameRate=-1;}
     }
 }
