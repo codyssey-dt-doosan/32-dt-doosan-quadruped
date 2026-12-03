@@ -181,10 +181,11 @@ docker compose exec sim bash                    # 실행 중인 서비스 컨테
 docker compose down
 ```
 
-- `unity_plant`의 바닥 가로 배관 6묶음(18개)은 제거했다. `unity/DoosanReference/gazebo_extras.json`, 생성된 SDF, Unity 실행 자산 및 Three.js 맵에 동일하게 반영해 보이는 막대와 물리 충돌체가 함께 사라진다.
-- 기본 `legged` 미러는 안정성 우선 속도 상한 0.8 m/s와 경량 영상(`SENSOR_PROFILE=balanced`)을 사용한다. `unity_plant`는 무릎 하한 -2.2 rad, 발 들림 7 cm, 반지름 2 cm 발 접촉 구, 3.5 Hz·지지 비율 60%·다리 깊이 0.24 m로 보행한다. 물리 계산 간격은 2 ms이며 경사 0.55 m/s, 회전·근접 0.5 m/s, 각속도 0.7 rad/s 상한을 사용한다. RGB 320×240·열화상 160×120·각 5 Hz이며 라이다·IMU 주기는 원본 설정이다.
-- `unity_plant` 다리 구동은 IMU 기반 기울기·각속도 감속/정지, 안정 유지 후 재출발, 가속 및 회전 중 횡가속 제한을 사용한다. 전도 시 자동 Gazebo 포즈 리셋은 끄고 정지한다. 방문 지점과 순서는 `module2_inspection/patrol_path/config/waypoints_unity_plant.yaml`에 미리 정하며, 지점 사이의 방향은 센서 지형 지도로 선택한다. 전역 경로를 자동 생성하는 구조는 아니다.
+- `unity_plant`의 바닥 가로 배관 6묶음(18개)과 잔해판 3개는 제거했다. `unity/DoosanReference/gazebo_extras.json`, 생성된 SDF, Unity 실행 자산 및 Three.js 맵에 동일하게 반영해 보이는 막대와 물리 충돌체가 함께 사라진다.
+- 기본 `legged` 미러는 안정성 우선 속도 상한 0.8 m/s와 경량 영상(`SENSOR_PROFILE=balanced`)을 사용한다. `unity_plant`는 무릎 하한 -2.2 rad, 발 들림 7 cm, 반지름 2 cm 발 접촉 구, 3.5 Hz·지지 비율 60%·다리 깊이 0.24 m로 보행한다. 물리 계산 간격은 2 ms이며 기울기 전용 감속은 해제하고 회전·근접 0.5 m/s, 각속도 0.7 rad/s 상한을 사용한다. RGB 320×240·열화상 160×120·각 5 Hz이며 라이다·IMU 주기는 원본 설정이다.
+- `unity_plant` 다리 구동은 사용자 요청으로 `slope_cap=false`, `stability_guard=false`를 적용해 기울기 감속과 추가 IMU 보호를 해제했다. 회전·근접 감속과 기존 전도 감지는 유지한다. 전도 시 자동 Gazebo 포즈 리셋은 끄고 정지한다. 방문 지점과 순서는 `module2_inspection/patrol_path/config/waypoints_unity_plant.yaml`에 미리 정하며, 지점 사이의 방향은 센서 지형 지도로 선택한다. 전역 경로를 자동 생성하는 구조는 아니다.
 - 미러 경로 추종은 `PLANNER=heading_scan`이 기본이다. 벽 앞에서 곡선 이동을 반복하던 현상을 줄이기 위해 35° 이상 선회가 필요하면 먼저 방향을 맞추고 전진한다. 원본 샘플링 MPC는 `PLANNER=mpc`로 선택한다.
+- Unity `Plant_GazeboMirror`에서 정지 후 재생을 누르면 기존 Docker `sim` 서비스를 자동 초기화하고 출발점부터 새 순찰을 시작한다. 초기화가 끝난 뒤 미러가 연결되며, 실패하면 콘솔에 오류를 표시한다. Docker Desktop이 실행 중이어야 한다.
 - `PATROL_REPEAT=false`가 기본이므로 Home에 복귀해 정지하면 1회 임무를 마친다. `/tmp/patrol-timing.json`은 실제 경과 시간과 180초 목표 충족 여부를 기록한다. 180초는 비교 목표이며 완료 보장이 아니다.
 - 넘길 수 있는 환경변수: `MODE`(`legged`|`walk`) · `WORLD`(`unity_plant`|`corridor`|`factory`) · `RTF` · `TRAV` · `SLOPE_DEG` · `INSPECT` · `SENSOR_PROFILE`(`full`|`balanced`) · `V_MAX` · `SPEED_SCHEDULE` · `PLANNER` · `PATROL_REPEAT` · `CLOCK_HZ` · `LP_NUM_THREADS`(기본 2). 센서 프로필·경로 추종·주행 설정은 `legged` 모드에 적용된다. `balanced`는 Gazebo 카메라의 그림자 계산도 끈다.
 - 브리지는 `gazebo_unity_bridge.py`(WebSocket 9090 + MJPEG 8090) — Unity와 대시보드가 같이 붙는다. 대시보드: `http://localhost:8080/?world=unity`.
