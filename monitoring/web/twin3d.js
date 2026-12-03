@@ -87,9 +87,6 @@ export const WORLDS = {
     ],
     // unity/DoosanReference/gazebo_extras.json과 같은 배치
     terrain: [
-      { kind: "slab", x: 27.5, y: 0.51, yaw: 0.038 },
-      { kind: "slab", x: 57.8, y: 3.83, yaw: 0.0713 },
-      { kind: "slab", x: 55.0, y: -6.32, yaw: 3.0881 },
     ],
     machines: [{ x: 67.3, y: 7.0, yaw: 0 }],
     gauges: [{ name: "Inspect_Gauges", x: 52.5, y: 1.8, z: 1.4 }],

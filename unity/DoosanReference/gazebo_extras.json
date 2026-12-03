@@ -1,27 +1,6 @@
 {
-  "note": "unity_plant 추가 모델(odom 좌표, yaw rad). 바닥 가로 배관 장애물은 제거함. Unity 미러와 Gazebo 월드 생성기가 같은 목록을 사용한다.",
+  "note": "unity_plant 추가 모델(odom 좌표, yaw rad). 바닥 가로 배관과 잔해판은 제거함. Unity 미러와 Gazebo 월드 생성기가 같은 목록을 사용한다.",
   "models": [
-    {
-      "kind": "rubble_slab",
-      "name": "rubble_c3",
-      "x": 27.5,
-      "y": 0.51,
-      "yaw": 0.038
-    },
-    {
-      "kind": "rubble_slab",
-      "name": "rubble_f3",
-      "x": 57.8,
-      "y": 3.83,
-      "yaw": 0.0713
-    },
-    {
-      "kind": "rubble_slab",
-      "name": "rubble_f6",
-      "x": 55.0,
-      "y": -6.32,
-      "yaw": 3.0881
-    },
     {
       "kind": "pump_skid",
       "name": "pump_skid",

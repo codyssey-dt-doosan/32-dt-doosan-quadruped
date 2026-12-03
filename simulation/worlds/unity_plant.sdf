@@ -1134,21 +1134,6 @@
     </model>
 
     <include>
-      <uri>model://rubble_slab</uri>
-      <name>rubble_c3</name>
-      <pose>27.500 0.510 0.880 0 0 0.0380</pose>
-    </include>
-    <include>
-      <uri>model://rubble_slab</uri>
-      <name>rubble_f3</name>
-      <pose>57.800 3.830 0.880 0 0 0.0713</pose>
-    </include>
-    <include>
-      <uri>model://rubble_slab</uri>
-      <name>rubble_f6</name>
-      <pose>55.000 -6.320 0.880 0 0 3.0881</pose>
-    </include>
-    <include>
       <uri>model://pump_skid</uri>
       <name>pump_skid</name>
       <pose>67.300 7.000 0.880 0 0 0.0000</pose>
