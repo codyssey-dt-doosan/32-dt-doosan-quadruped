@@ -292,7 +292,7 @@ def waypoints_yaml(route: dict) -> str:
              "waypoints:"]
     for w in route["waypoints"]:
         lines.append(f"  - {{name: {w['name']}, x: {w['x']:.2f}, y: {w['y']:.2f}, "
-                     f"yaw: {float(w.get('yaw', 0.0)):.3f}, dwell_s: {float(w.get('dwell_s', 0.0)):.1f}}}")
+                     f"align_yaw: {str(bool(w.get('inspection', False))).lower()}, yaw: {float(w.get('yaw', 0.0)):.3f}, dwell_s: {float(w.get('dwell_s', 0.0)):.1f}}}")
     return "\n".join(lines) + "\n"
 
 

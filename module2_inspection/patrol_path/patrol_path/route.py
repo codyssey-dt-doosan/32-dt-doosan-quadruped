@@ -34,10 +34,16 @@ class PatrolRoute:
         self.dwell_until = None
         self.hold_position = None
 
-    def step(self, position, now):
+    def step(self, position, now, yaw=None):
         wp = self.waypoints[self.index]
         if self.completed:
             return (float(wp["x"]), float(wp["y"])), wp, "complete"
+        distance = math.hypot(float(wp["x"])-position[0], float(wp["y"])-position[1])
+        if wp.get("align_yaw", False) and distance < self.arrival_radius:
+            error = None if yaw is None else math.atan2(math.sin(float(wp["yaw"])-yaw), math.cos(float(wp["yaw"])-yaw))
+            if error is None or abs(error) > math.radians(8):
+                self.suspend()
+                return position, wp, "align"
         if self.dwell_until is not None:
             if now < self.dwell_until:
                 return self.hold_position, wp, "dwell"

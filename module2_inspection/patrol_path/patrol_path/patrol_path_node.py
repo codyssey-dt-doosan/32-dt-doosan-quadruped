@@ -49,6 +49,8 @@ class PatrolPathNode(Node):
     def odom_cb(self, msg: Odometry) -> None:
         p = msg.pose.pose.position
         self._pose = (p.x, p.y)
+        q = msg.pose.pose.orientation
+        self._yaw = math.atan2(2*(q.w*q.z+q.x*q.y), 1-2*(q.y*q.y+q.z*q.z))
         self._odom_time = self.get_clock().now()
         v = msg.twist.twist.linear
         self._moving = math.hypot(v.x, v.y) >= 0.05
@@ -66,7 +68,7 @@ class PatrolPathNode(Node):
             status.data = "waiting:odom"
             self._status_pub.publish(status)
             return
-        position, wp, phase = self._route.step(self._pose, now.nanoseconds / 1e9)
+        position, wp, phase = self._route.step(self._pose, now.nanoseconds / 1e9, getattr(self, "_yaw", None))
         if phase == "complete":
             at_home = math.dist(self._pose, position) < self._route.arrival_radius
             if at_home and not self._moving:
@@ -88,7 +90,7 @@ class PatrolPathNode(Node):
 
         goal = PoseStamped()
         goal.header.stamp = self.get_clock().now().to_msg()
-        goal.header.frame_id = "map"
+        goal.header.frame_id = "map_inspect_align" if phase == "align" else "map"
         goal.pose.position.x = float(position[0])
         goal.pose.position.y = float(position[1])
         yaw = float(wp["yaw"])
@@ -97,7 +99,8 @@ class PatrolPathNode(Node):
         self._goal_pub.publish(goal)
 
         status = String()
-        status.data = f"{phase}:{wp['name']}"
+        status_phase = "inspect" if phase == "dwell" and wp.get("align_yaw", False) else phase
+        status.data = f"{status_phase}:{wp['name']}"
         if status.data != self._last_phase:
             self._last_phase = status.data
             self.get_logger().info(status.data)

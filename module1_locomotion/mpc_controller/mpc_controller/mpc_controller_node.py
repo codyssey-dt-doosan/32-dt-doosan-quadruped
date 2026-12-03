@@ -434,6 +434,19 @@ class MpcControllerNode(Node):
             return
         goal_msg = self.goal_msgs[idx]
 
+        if goal_msg.header.frame_id == "map_inspect_align":
+            q = self.odom_msg.pose.pose.orientation
+            yaw = math.atan2(2*(q.w*q.z+q.x*q.y), 1-2*(q.y*q.y+q.z*q.z))
+            target = goal_msg.pose.orientation
+            desired = math.atan2(2*(target.w*target.z+target.x*target.y), 1-2*(target.y*target.y+target.z*target.z))
+            error = wrap_angle(desired-yaw)
+            cmd = Twist()
+            if abs(error) > math.radians(5):
+                cmd.angular.z = max(-0.5, min(0.5, 1.2*error))
+            self._stability.stop()
+            self.pub.publish(cmd)
+            return
+
         resolution = self.get_parameter("resolution").value
         size = self.get_parameter("size").value
         lookahead = self.get_parameter("lookahead").value

@@ -6,7 +6,7 @@ waypoints:
   - {name: 04_Factory_Entry, x: 44.75, y: 0.55, yaw: 0.000, dwell_s: 0.0}
   - {name: Transit_0_0, x: 49.50, y: 0.45, yaw: 0.000, dwell_s: 0.0}
   - {name: North_Aisle, x: 50.00, y: 4.70, yaw: 0.000, dwell_s: 0.0}
-  - {name: Inspect_Gauges, x: 52.50, y: 3.45, yaw: -1.519, dwell_s: 5.0}
+  - {name: Inspect_Gauges, align_yaw: true, x: 52.50, y: 3.45, yaw: -1.519, dwell_s: 5.0}
   - {name: Machine_East, x: 63.00, y: 4.20, yaw: 0.000, dwell_s: 0.0}
   - {name: Gas_Leak_Approach, x: 61.50, y: 0.70, yaw: 0.000, dwell_s: 0.0}
   - {name: East_Aisle, x: 65.00, y: -0.55, yaw: 0.000, dwell_s: 0.0}

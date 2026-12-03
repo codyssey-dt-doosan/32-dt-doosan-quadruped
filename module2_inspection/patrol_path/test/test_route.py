@@ -40,3 +40,14 @@ def test_sensor_gap_restarts_inspection_dwell():
     assert route.step((2, 0), 10)[2] == 'dwell'
     assert route.step((2, 0), 10.5)[2] == 'dwell'
     assert route.step((2, 0), 11)[1]['name'] == 'Home'
+
+
+def test_inspection_waits_for_camera_heading_and_restarts_dwell_after_drift():
+    route = PatrolRoute([dict(name='Gauge',x=0,y=0,yaw=1.5,dwell_s=5,align_yaw=True),dict(name='Home',x=2,y=0,yaw=0)],repeat=False)
+    assert route.step((0,0),0,0)[2]=='align'
+    assert route.step((0,0),10,0)[2]=='align'
+    assert route.step((0,0),11,1.5)[2]=='dwell'
+    assert route.step((0,0),13,0)[2]=='align'
+    assert route.step((0,0),14,1.5)[2]=='dwell'
+    assert route.step((0,0),18,1.5)[2]=='dwell'
+    assert route.step((0,0),19,1.5)[1]['name']=='Home'
