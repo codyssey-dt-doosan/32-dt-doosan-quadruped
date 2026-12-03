@@ -61,7 +61,7 @@ def _launch_setup(context, *args, **kwargs):
             module_extra["mpc_controller"].update(
                 gait_calf_min="-2.2", gait_lift="0.07", gait_stride_hz="3.5", gait_duty="0.6", gait_depth="0.24",
                 v_slow="0.5", v_slope="0.55", slope_enter_deg="6.0", slope_exit_deg="3.0",
-                w_max="0.7", k_ang="1.5", stability_guard="true",
+                w_max="0.7", k_ang="1.5", stability_guard="false", slope_cap="false",
             )
             module_extra["fall_recovery"] = {"auto_reset": "false"}
         legged_bridge = [
