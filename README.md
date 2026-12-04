@@ -271,15 +271,43 @@ docker compose up --build   # Gazebo(unity_plant 월드) + Unity 브리지 + 웹
 
 ## 👥 팀원과 역할
 
-<p align="center"><img src="docs/captures/team.jpg" alt="팀원: 도훈(보행), 김태우(순찰·Unity), 운학(점검 AI), 채현(가스 안전), 수현(관제)" width="100%"/></p>
+<table>
+<tr>
+<td align="center" width="20%">
+<a href="https://github.com/hodoon"><img src="https://github.com/hodoon.png" width="90"/><br/><b>도훈</b></a><br/>
+<sub>@hodoon</sub><br/><br/>
+<code>모듈 1 보행</code><br/><code>시뮬레이션 · 통합</code>
+</td>
+<td align="center" width="20%">
+<a href="https://github.com/kim3360"><img src="https://github.com/kim3360.png" width="90"/><br/><b>김태우</b></a><br/>
+<sub>@kim3360</sub><br/><br/>
+<code>모듈 2 순찰</code><br/><code>Unity 디지털 트윈</code>
+</td>
+<td align="center" width="20%">
+<a href="https://github.com/dldnsgkr"><img src="https://github.com/dldnsgkr.png" width="90"/><br/><b>운학</b></a><br/>
+<sub>@dldnsgkr</sub><br/><br/>
+<code>모듈 2 점검 AI</code>
+</td>
+<td align="center" width="20%">
+<a href="https://github.com/chmoon"><img src="https://github.com/chmoon.png" width="90"/><br/><b>채현</b></a><br/>
+<sub>@chmoon</sub><br/><br/>
+<code>모듈 3 가스 안전</code>
+</td>
+<td align="center" width="20%">
+<a href="https://github.com/sooh329"><img src="https://github.com/sooh329.png" width="90"/><br/><b>수현</b></a><br/>
+<sub>@sooh329</sub><br/><br/>
+<code>웹 관제 시스템</code>
+</td>
+</tr>
+</table>
 
-<p align="center">
-  <a href="https://github.com/hodoon">@hodoon</a> &nbsp;·&nbsp;
-  <a href="https://github.com/kim3360">@kim3360</a> &nbsp;·&nbsp;
-  <a href="https://github.com/dldnsgkr">@dldnsgkr</a> &nbsp;·&nbsp;
-  <a href="https://github.com/chmoon">@chmoon</a> &nbsp;·&nbsp;
-  <a href="https://github.com/sooh329">@sooh329</a>
-</p>
+| 팀원 | 주요 작업 |
+|:---:|------|
+| **도훈** | LiDAR 높이 지도, SRB 토크 MPC · 1 kHz 관절 서보, 발 디딤, Trot/Crawl 전환, 전도 회복, RL 보행 학습, Gazebo 월드와 Docker 통합, 실험 보고서 |
+| **김태우** | 순찰 경로, Unity 6 HDRP 발전소 씬과 Gazebo 미러, Unity 점검 HUD(계기판·가스·열화상), Play 시 자동 초기화, 관제 대시보드 개선, 실행 가이드 |
+| **운학** | 게이지 바늘 판독(`gauge_ocr`), RGB·열화상 융합(`thermal_fusion`), 점검 위치 계산 공용 패키지(`inspection_common`) |
+| **채현** | 가우시안 플룸 모델, 누출원 탐색(바람·구배·나선 탈출), 배터리 기반 자율 복귀, 오프라인 2D 시뮬레이터 |
+| **수현** | Three.js 3D 관제 대시보드, 로봇 카메라 MJPEG 패널, Docker 빌드 수정 |
 
 <br/>
 

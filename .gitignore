@@ -45,7 +45,6 @@ docs/captures/*.jpg
 !docs/captures/monitoring.png
 !docs/captures/unity-mirror.png
 !docs/captures/dashboard.png
-!docs/captures/team.jpg
 
 # Gazebo
 .gazebo/
