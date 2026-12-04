@@ -43,6 +43,8 @@ docs/captures/*.jpg
 !docs/captures/corridor.png
 !docs/captures/factory.png
 !docs/captures/monitoring.png
+!docs/captures/unity-mirror.png
+!docs/captures/dashboard.png
 
 # Gazebo
 .gazebo/
